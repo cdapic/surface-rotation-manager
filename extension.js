@@ -1,0 +1,280 @@
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {computeHealth} from './lib/healthModel.js';
+import {SensorProbe} from './lib/probes/sensorProbe.js';
+import {MutterProbe} from './lib/probes/mutterProbe.js';
+import {PolicyProbe} from './lib/probes/policyProbe.js';
+import {DiagnosticsCollector} from './lib/diagnostics.js';
+import {RecoveryController} from './lib/recovery.js';
+import {Indicator} from './lib/indicator.js';
+
+const FALLBACK_INTERVAL_S = 60;
+const LOCK_SCHEMA = 'org.gnome.settings-daemon.peripherals.touchscreen';
+
+export default class SurfaceRotationManagerExtension extends Extension {
+    enable() {
+        this._destroyed = false;
+        this._refreshing = false;
+        this._refreshAgain = false;
+        this._lastHealthState = null;
+        this._snapshot = null;
+        this._timerId = 0;
+        this._idleId = 0;
+        this._sleepSignalId = 0;
+        this._seat = null;
+
+        try {
+            this._seat = global.stage.context.get_backend().get_default_seat();
+        } catch (e) {
+            console.error(`[surface-rotation-manager] seat unavailable: ${e.message}`);
+        }
+
+        this._settings = new Gio.Settings({schema_id: LOCK_SCHEMA});
+        this._sensorProbe = new SensorProbe({onChange: () => this._scheduleRefresh()});
+        this._mutterProbe = new MutterProbe({onChange: () => this._scheduleRefresh()});
+        this._policyProbe = new PolicyProbe({
+            seat: this._seat,
+            settings: this._settings,
+            onChange: () => this._scheduleRefresh(),
+        });
+        this._diagnostics = new DiagnosticsCollector({
+            getPointerDevices: () => this._getPointerDevices(),
+        });
+        this._recovery = new RecoveryController({
+            settings: this._settings,
+            probe: () => this._probeSnapshot(),
+            getSnapshot: () => this._snapshot,
+            log: msg => console.log(msg),
+        });
+        this._indicator = new Indicator({
+            onOpen: () => this._refresh('menu-open'),
+            onCopyDiagnostics: () => this._copyDiagnostics(),
+            onSetAutoRotate: enabled => this._runAction(() => this._recovery?.setAutoRotate(enabled)),
+            onReclaimAccelerometer: () => this._runAction(() => this._recovery?.reclaimAccelerometer()),
+        });
+
+        this._sensorProbe.enable();
+        this._mutterProbe.enable();
+        this._policyProbe.enable();
+        this._indicator.enable();
+        this._indicator.updateReclaimRemaining(this._recovery.getRemainingCount('reclaimAccelerometer'));
+        this._sleepSignalId = this._subscribeSleep();
+        this._timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, FALLBACK_INTERVAL_S, () => {
+            this._refresh('fallback');
+            return GLib.SOURCE_CONTINUE;
+        });
+        this._scheduleRefresh();
+        console.log('[surface-rotation-manager] enabled');
+    }
+
+    disable() {
+        this._destroyed = true;
+        if (this._idleId) {
+            GLib.Source.remove(this._idleId);
+            this._idleId = 0;
+        }
+        if (this._timerId) {
+            GLib.Source.remove(this._timerId);
+            this._timerId = 0;
+        }
+        if (this._sleepSignalId) {
+            try {
+                Gio.DBus.system.signal_unsubscribe(this._sleepSignalId);
+            } catch (e) {
+                console.error(`[surface-rotation-manager] sleep unsubscribe failed: ${e.message}`);
+            }
+            this._sleepSignalId = 0;
+        }
+        this._recovery?.destroy();
+        this._sensorProbe?.destroy();
+        this._mutterProbe?.destroy();
+        this._policyProbe?.destroy();
+        this._indicator?.disable();
+        this._recovery = null;
+        this._sensorProbe = null;
+        this._mutterProbe = null;
+        this._policyProbe = null;
+        this._indicator = null;
+        this._diagnostics = null;
+        this._settings = null;
+        this._snapshot = null;
+        this._seat = null;
+        this._lastHealthState = null;
+        console.log('[surface-rotation-manager] disabled');
+    }
+
+    _subscribeSleep() {
+        try {
+            return Gio.DBus.system.signal_subscribe(
+                'org.freedesktop.login1',
+                'org.freedesktop.login1.Manager',
+                'PrepareForSleep',
+                '/org/freedesktop/login1',
+                null,
+                Gio.DBusSignalFlags.NONE,
+                (_conn, _sender, _path, _iface, _signal, params) => {
+                    if (this._destroyed)
+                        return;
+                    let start = null;
+                    try {
+                        start = params.deepUnpack()[0];
+                    } catch {
+                        start = null;
+                    }
+                    if (start === true) {
+                        console.log('[surface-rotation-manager] prepare for sleep');
+                        return;
+                    }
+                    console.log('[surface-rotation-manager] resumed: immediate refresh');
+                    this._scheduleRefresh();
+                });
+        } catch (e) {
+            console.error(`[surface-rotation-manager] sleep signal subscribe failed: ${e.message}`);
+            return 0;
+        }
+    }
+
+    _scheduleRefresh() {
+        if (this._destroyed || this._idleId)
+            return;
+        this._idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._idleId = 0;
+            this._refresh('event');
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    async _probeSnapshot() {
+        const sensorResult = await this._sensorProbe.probe();
+        const mutterResult = this._mutterProbe.probe();
+        const policyResult = this._policyProbe.probe();
+        return {
+            hardware: sensorResult.hardware,
+            sensor: sensorResult.sensor,
+            mutter: mutterResult,
+            policy: policyResult,
+        };
+    }
+
+    _refresh(reason) {
+        if (this._destroyed)
+            return;
+        if (this._refreshing) {
+            this._refreshAgain = true;
+            return;
+        }
+        this._refreshing = true;
+        (async () => {
+            try {
+                const snapshot = await this._probeSnapshot();
+                if (this._destroyed)
+                    return;
+                this._applySnapshot(snapshot, reason);
+            } catch (e) {
+                console.error(`[surface-rotation-manager] refresh failed: ${e.message}`);
+                if (this._destroyed)
+                    return;
+                // 探测异常不覆盖上次有效层值，整体状态如实归入未知
+                const previous = this._snapshot ?? {};
+                const snapshot = {
+                    hardware: previous.hardware ?? {state: 'unknown'},
+                    sensor: previous.sensor ?? {state: 'unknown', value: null, ageMs: null},
+                    mutter: previous.mutter ?? {state: 'unknown'},
+                    policy: previous.policy ?? {state: 'unknown', lock: null, touchMode: null},
+                    probeError: true,
+                };
+                this._applySnapshot(snapshot, reason);
+            } finally {
+                this._refreshing = false;
+                if (this._refreshAgain && !this._destroyed) {
+                    this._refreshAgain = false;
+                    this._scheduleRefresh();
+                }
+            }
+        })();
+    }
+
+    _applySnapshot(snapshot, reason) {
+        this._snapshot = snapshot;
+        const health = computeHealth(snapshot);
+        this._indicator.refresh(snapshot, health);
+        this._indicator.updateReclaimRemaining(this._recovery?.getRemainingCount('reclaimAccelerometer') ?? 3);
+        if (health.state !== this._lastHealthState) {
+            const summary = [
+                `hardware=${snapshot.hardware?.state ?? 'unknown'}`,
+                `sensor=${snapshot.sensor?.state ?? 'unknown'}`,
+                `mutter=${snapshot.mutter?.state ?? 'unknown'}`,
+                `policy=${snapshot.policy?.state ?? 'unknown'}`,
+                `lock=${snapshot.policy?.lock ?? 'unknown'}`,
+            ].join(' ');
+            console.log(`[surface-rotation-manager] state: ${this._lastHealthState ?? 'none'} -> ${health.state} (${reason}; ${summary})`);
+            this._lastHealthState = health.state;
+        }
+    }
+
+    async _runAction(run) {
+        if (this._destroyed || !run)
+            return;
+        try {
+            const result = await run();
+            if (this._destroyed || !result)
+                return;
+            if (result.after)
+                this._applySnapshot(result.after, 'recovery');
+            this._indicator.updateReclaimRemaining(this._recovery?.getRemainingCount('reclaimAccelerometer') ?? 3);
+            this._indicator.showActionResult(result);
+        } catch (e) {
+            console.error(`[surface-rotation-manager] action failed: ${e.message}`);
+            if (!this._destroyed) {
+                this._indicator.showActionResult({
+                    action: 'recovery',
+                    status: 'failure',
+                    detail: e.message,
+                    before: null,
+                    after: null,
+                    nextSuggestion: '请复制诊断报告。',
+                });
+            }
+        }
+    }
+
+    async _copyDiagnostics() {
+        try {
+            const snapshot = this._snapshot ?? {
+                hardware: {state: 'unknown'},
+                sensor: {state: 'unknown', value: null, ageMs: null},
+                mutter: {state: 'unknown'},
+                policy: {state: 'unknown', lock: null, touchMode: null},
+            };
+            const health = computeHealth(snapshot);
+            const text = await this._diagnostics.collect(snapshot, health);
+            if (this._destroyed)
+                return;
+            this._indicator.copyToClipboard(text);
+            this._indicator.showCopyResult(true, `${text.length} 字符`);
+        } catch (e) {
+            console.error(`[surface-rotation-manager] diagnostics failed: ${e.message}`);
+            if (!this._destroyed)
+                this._indicator.showCopyResult(false, e.message);
+        }
+    }
+
+    _getPointerDevices() {
+        if (!this._seat)
+            return [];
+        const pointerTypes = new Set([
+            Clutter.InputDeviceType.POINTER_DEVICE,
+            Clutter.InputDeviceType.TOUCHPAD_DEVICE,
+        ]);
+        return this._seat.list_devices()
+            .filter(device => pointerTypes.has(device.get_device_type()))
+            .map(device => {
+                const name = device.name ?? '?';
+                const type = device.get_device_type();
+                return `${name} (type=${type})`;
+            });
+    }
+}

@@ -1,0 +1,6 @@
+{"phase": "T-0.1", "event": "captured", "ts": "2026-12-24T14:33:26+08:00", "condition": "Type Cover attached, landscape (normal), static (tilted-down)"}
+{"phase": "T-0.2", "event": "captured", "ts": "2026-12-24T14:35:11+08:00", "condition": "Type Cover attached, rotated 90° (portrait), static"}
+{"phase": "T-0.3", "event": "captured", "ts": "2026-12-24T14:36:58+08:00", "condition": "Type Cover detached, portrait (left-up), static"}
+{"phase": "T-0.4", "event": "captured", "ts": "2026-12-24T14:37:56+08:00", "condition": "Type Cover detached, landscape (normal), static"}
+{"phase": "T-0.5", "event": "captured", "ts": "2026-12-24T14:43:02+08:00", "condition": "Type Cover detached, landscape (normal), sleep -> wake"}
+{"phase": "T-0.6", "event": "captured", "ts": "2026-12-24T14:48:49+08:00", "condition": "Type Cover attached, landscape (normal), sleep -> wake"}

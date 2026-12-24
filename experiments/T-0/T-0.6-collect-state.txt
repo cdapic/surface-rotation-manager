@@ -1,0 +1,24 @@
+=== 时间 ===
+2026-12-24T14:46:49+08:00
+=== 版本 ===
+GNOME Shell 51.2
+7.3.9-300.fc45.x86_64
+mutter-51.2-1.fc45.x86_64
+iio-sensor-proxy-3.9-3.fc45.x86_64
+=== Mutter 托管 ===
+(<false>,)
+=== 代理属性 ===
+({'HasAccelerometer': <true>, 'AccelerometerOrientation': <'normal'>, 'AccelerometerTilt': <'tilted-down'>, 'HasAmbientLight': <true>, 'LightLevelUnit': <'lux'>, 'LightLevel': <9.1600000000000001>, 'HasProximity': <false>, 'ProximityNear': <false>},)
+=== orientation-lock ===
+false
+=== IIO 原始值 ===
+  14825 -720905 -660129
+  12842 -722862 -668124
+  14833 -723896 -665078
+  buffer/enable=0
+=== 指针设备（tablet-mode 兜底判定）===
+  Microsoft Surface Keyboard Mouse
+  Microsoft Surface Keyboard Touchpad
+=== 认领失败 ===
+12月 24 14:41:59 host gnome-shell[2437]: Failed to claim accelerometer: 已到超时限制
+  count=1

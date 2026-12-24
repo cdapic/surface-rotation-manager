@@ -1,0 +1,7 @@
+{
+  "uuid": "surface-rotation-manager@local",
+  "name": "Surface Rotation Manager",
+  "description": "GNOME 平板设备屏幕旋转状态监控、故障恢复与用户引导",
+  "shell-version": ["51"],
+  "session-modes": ["user"]
+}

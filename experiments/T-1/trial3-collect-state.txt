@@ -1,0 +1,24 @@
+=== 时间 ===
+2026-12-24T15:33:34+08:00
+=== 版本 ===
+GNOME Shell 51.2
+7.3.9-300.fc45.x86_64
+mutter-51.2-1.fc45.x86_64
+iio-sensor-proxy-3.9-3.fc45.x86_64
+=== Mutter 托管 ===
+(<true>,)
+=== 代理属性 ===
+({'HasAccelerometer': <true>, 'AccelerometerOrientation': <'normal'>, 'AccelerometerTilt': <'tilted-down'>, 'HasAmbientLight': <true>, 'LightLevelUnit': <'lux'>, 'LightLevel': <0.0>, 'HasProximity': <false>, 'ProximityNear': <false>},)
+=== orientation-lock ===
+false
+=== IIO 原始值 ===
+  7814 -726931 -663046
+  11807 -722901 -658201
+  11838 -724848 -662211
+  buffer/enable=1
+=== 指针设备（tablet-mode 兜底判定）===
+=== 认领失败 ===
+12月 24 14:41:59 host gnome-shell[2437]: Failed to claim accelerometer: 已到超时限制
+12月 24 15:30:40 host gnome-shell[2437]: Failed to claim accelerometer: 已到超时限制
+12月 24 15:30:41 host gnome-shell[2437]: Failed to claim accelerometer: 已到超时限制
+  count=3

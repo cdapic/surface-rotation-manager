@@ -1,0 +1,97 @@
+# System Patterns
+
+## 分层
+
+```
+UI 层       GNOME Shell 扩展（indicator.js）
+编排层      HealthModel / RecoveryController / DiagnosticsCollector
+探测层      SensorProbe / MutterProbe / PolicyProbe（只读）
+系统层      iio-sensor-proxy、Mutter、GNOME Shell、GSettings
+硬件层      Intel ISH sensor hub → IIO accel_3d
+```
+
+原则：探测与动作分离。所有读操作无副作用，所有写操作显式触发。
+
+## 模块职责
+
+| 模块 | 职责 | 约束 |
+|---|---|---|
+| `indicator.js` | 渲染图标与菜单，动作路由到 recovery | 不含探测逻辑，不直接碰 D-Bus |
+| `healthModel.js` | 四层状态定义、归并、结论与建议 | 纯函数，无副作用 |
+| `probes/sensorProbe.js` | Hardware + Sensor 两层（含方向值新鲜度） | 只读 `Properties.GetAll`，不 Claim/Release |
+| `probes/mutterProbe.js` | Mutter 托管状态（`global.backend.get_monitor_manager()`） | 只读 |
+| `probes/policyProbe.js` | `orientation-lock` + `touch-mode` | 只读 |
+| `recovery.js` | 恢复动作：原值保留、次数/冷却、结构化结果 | 失败必须回滚 |
+| `privileged.js` | 唯一提权出口 | 仅 `restartSensorProxy()`，命令参数写死 |
+| `diagnostics.js` | 四层状态 + 版本 + 关键日志 → 纯文本 | 自包含，可粘贴 |
+
+## 四层健康模型
+
+| 层 | 问题 | 探测来源 | 取值 |
+|---|---|---|---|
+| Hardware | 硬件有没有加速度计 | `HasAccelerometer` | `present` / `absent` / `unknown` |
+| Sensor | 传感器是否在输出方向 | `AccelerometerOrientation` 连续取值是否变化 | `live` / `stale` / `silent` / `unknown` |
+| Mutter | GNOME 是否接管方向 | `global.backend.get_monitor_manager().get_panel_orientation_managed()` | `managed` / `unmanaged` / `unknown` |
+| Policy | GNOME 是否允许旋转 | `touch_mode` + `orientation-lock` | `allowed` / `blocked-by-touch-mode` / `blocked-by-lock` / `unknown` |
+
+归并（自上而下，首个命中；完整表见 `docs/02-architecture.md` §3.3）：
+
+```
+Hardware=absent → S_BROKEN_HARDWARE
+Hardware=unknown / Sensor=unknown / Mutter=unknown → S_DEGRADED_UNKNOWN
+Sensor=silent → S_BROKEN_SENSOR
+Sensor=live|stale:
+    Mutter=managed → S_OK
+    Mutter=unmanaged + Policy=blocked-by-touch-mode → S_LIMITED_BY_POLICY
+    Mutter=unmanaged + Policy=allowed|blocked-by-lock → S_DEGRADED_CLAIM（B 闸门）
+    Mutter=unmanaged + Policy=unknown → S_DEGRADED_UNKNOWN
+探测抛错 → S_DEGRADED_UNKNOWN（保留上次有效快照）
+```
+
+- `Sensor=stale`（60 s 未变化）不构成故障；`blocked-by-lock` 是用户意图，不作 A 闸门限制处理。
+- 6 个整体状态各自对应 1 个 Adwaita symbolic 图标（见 `docs/01-requirements.md` §6.1）。
+
+## 探测策略
+
+- 事件驱动：`orientation-lock` GSettings 变更、Mutter `notify::panel-orientation-managed`、`orientation-changed`、`sensor-active`、seat `notify::touch-mode`、代理 `g-properties-changed`、代理名称出现/消失、`monitors-changed`。
+- 兜底：60 s 低频率轮询；菜单打开立即刷新；恢复动作后立即强制刷新。
+- 方向新鲜度：记录上次取值与时间戳，取值变化 → `live`；相同且 ≥60 s → `stale`；代理在但无方向属性 → `silent`。
+- 探测失败不覆盖上次有效快照，仅标记 `unknown`。
+
+## 恢复动作
+
+| 动作 | 实现 | 权限 | 版本 |
+|---|---|---|---|
+| `toggleAutoRotate` | 写 `orientation-lock`（直接用户设置，不受次数/冷却限制；busy 时 skipped） | 无 | V0.2 |
+| `reclaimAccelerometer` | 读 OLD → 写 `!OLD` → 等 ≥300 ms → 写回 OLD → 等 ≥300 ms → 重探测验证（`S_OK` success / `S_LIMITED_BY_POLICY` partial / 其它 failure） | 无 | V0.2 |
+| `restartSensorProxy` | `pkexec systemctl restart iio-sensor-proxy`（参数固定） | 提权 | V0.3（T-2 已验证有效，保留） |
+
+结果结构：
+
+```js
+{ action, status: 'success'|'partial'|'failure'|'skipped', detail, before, after, nextSuggestion }
+```
+
+限制：恢复动作（`reclaimAccelerometer`、V0.3 `restartSensorProxy`）每动作每会话上限 3 次；同一动作冷却 60 s；全局冷却 10 s；仅内存计数；禁止自动恢复。方向锁定切换不受此限制。
+
+## 状态机不变量
+
+- 状态只由探测结果推导，不由动作结果直接设定；动作后必须重跑探测。
+- 相同状态不重复提示。
+- 探测失败归入 `S_DEGRADED_UNKNOWN`。
+- `S_LIMITED_BY_POLICY` 不是故障态。
+- 睡眠唤醒（system bus logind `PrepareForSleep(false)`）后立即完整探测，但不自动恢复。`PrepareForSleep` 不在 `org.gnome.SessionManager`。
+
+## 关键技术决策
+
+- D1：新建独立扩展 `surface-rotation-manager@local`，不改造 `osk-gate-observer@local`（保留为调研工具）。
+- D2：探测层只读不认领。
+- D3：恢复用翻转 `orientation-lock` 触达 Mutter 官方 inhibit/unhibit 路径。
+- D4：UI 分层而非单一红绿灯。
+- D5：代理重启仅用户显式触发。
+- D6：本期不引入 Argos。
+- D7：诊断报告用纯文本。
+
+## 路线 B（V0.4，预留）
+
+扩展自建 SensorProxy 认领（system bus `ClaimAccelerometer` + 监听 `AccelerometerOrientation`），通过 Mutter `DisplayConfig.ApplyMonitorsConfig` 的 `temporary` 方法自行设置方向。约束：不与 Mutter 同时旋转；用户 `orientation-lock=true` 时停止；不写 `monitors.xml`。前置验证：T-4（不影响 Mutter 认领）、T-5（temporary 不写盘）。

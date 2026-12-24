@@ -1,0 +1,572 @@
+# 基线：环境快照与已验证事实
+
+> 本文记录 Surface Rotation Manager 开发所依赖的**全部事实基线**。
+> 每条事实都标注了取证方式与取证时间。凡未标注"已验证"的，均为待验证假设。
+>
+> 取证环境：Surface Go 2 / Fedora 45 / GNOME Shell 51.2 / Wayland
+> 基线快照时间：2026-12-24
+
+---
+
+## 1. 环境快照
+
+| 项 | 值 | 取证 |
+|---|---|---|
+| 机型 | Surface Go 2 (Microsoft Corporation) | `/sys/class/dmi/id/product_name` |
+| 发行版 | Fedora 45 | `dnf` |
+| GNOME Shell | 51.2 | `gnome-shell --version` |
+| Mutter | mutter-51.2-1.fc45.x86_64 | `rpm -q mutter` |
+| 内核 | 7.3.9-300.fc45.x86_64 | `uname -r` |
+| gnome-settings-daemon | 51.1-2.fc45 | `rpm -q gnome-settings-daemon` |
+| iio-sensor-proxy | 3.9-3.fc45 | `rpm -q iio-sensor-proxy` |
+| gnome-control-center | 51.2.1-2.fc45 | `rpm -q gnome-control-center` |
+| 显示会话 | Wayland | 环境变量 `XDG_CURRENT_DESKTOP=GNOME` + 已知 GNOME 50+ 仅 Wayland |
+
+### 已启用的相关扩展
+
+```
+touchup@mityax              # 上游扩展，含"自动旋转关闭时的浮动旋转按钮"
+osk-gate-observer@local     # 本地自建，只读日志（本次项目的扩展基础）
+```
+
+---
+
+## 2. 传感器层：硬件与内核（已验证）
+
+### 2.1 IIO 设备清单
+
+Intel ISH sensor hub 暴露 5 个 IIO 设备：
+
+| sysfs 路径 | 类型 | 说明 |
+|---|---|---|
+| `iio:device0` | `gyro_3d` | 陀螺仪 |
+| `iio:device1` | `dev_rotation` | 旋转向量 |
+| `iio:device2` | `als` | 环境光 |
+| **`iio:device3`** | **`accel_3d`** | **加速度计（本项目目标）** |
+| `iio:device4` | `gravity` | 重力 |
+
+### 识别设备
+
+IIO 设备索引不固定（2026-12-24 本次启动：`accel_3d` = `iio:device1`、`trigger=accel_3d-dev1`），必须按 `name` 字段匹配，不得写死 `iio:device3`。
+
+来源设备：
+- `001F:8087:0AC2.0006` (hid-ishtp)
+- `001F:8087:0AC3.0007` (hid-ishtp)
+
+已加载模块：`hid_sensor_accel_3d`、`hid_sensor_rotation`、`hid_sensor_gyro_3d`、
+`hid_sensor_als`、`hid_sensor_trigger`、`hid_sensor_iio_common`、`industrialio`、
+`intel_ishtp_hid`、`intel_ishtp`、`intel_ish_ipc`。
+
+### 2.2 关键事实
+
+| 事实 | 值 | 取证 |
+|---|---|---|
+| `accel_3d` scale | `0.000009806` | `cat iio:device3/in_accel_scale` |
+| `accel_3d` trigger | `accel_3d-dev3` | `cat iio:device3/trigger/current_trigger` |
+| 原始值是否变化 | 是（x 在 16756–25736 间变动，y≈-795473，z≈-560841） | 连续 3 次采样 |
+| `buffer/enable` | 认领后为 `1` | `cat iio:device3/buffer/enable` |
+
+### 2.3 已知内核缺陷（每次启动必现）
+
+```
+hid-sensor-hub 001F:8087:0AC2.0006: hid_field_extract() called with n (192) > 32!
+```
+
+**意义**：这是 ISH sensor hub 解析 192 位字段时的已知缺陷，与"resume 后首个加速计采样迟迟不来"高度相关。
+上游 iio-sensor-proxy README 亦明确列出同类问题：
+> "kernel crashes on the Surface Pro, sensor failing to work after suspend on the Yoga Pro"
+
+---
+
+## 3. 代理层：iio-sensor-proxy 3.9（已验证）
+
+| 事实 | 值 | 取证 |
+|---|---|---|
+| 服务状态 | `static` / `active`，D-Bus 激活，`BusName=net.hadess.SensorProxy` | `systemctl status` |
+| 运行时长 | 本次启动 07:23:00 启动成功 | journal |
+| `HasAccelerometer` | `true` | `gdbus call --system ... Properties.GetAll` |
+| `AccelerometerOrientation` | `normal` | 同上 |
+| `AccelerometerTilt` | `tilted-down` | 同上 |
+| 认领延迟（独立 sender 实测） | **78 ms / 243 ms** | 自建探针 `claimtest.py` |
+| 多 sender 并发认领 | **两个不同 sender 均成功**（contender 78ms，holder 243ms） | 同上 |
+| polkit 策略 | `net.hadess.SensorProxy.claim-sensor`：`allow_active=yes`，`allow_inactive=no`，`allow_any=no` | `/usr/share/polkit-1/actions/net.hadess.SensorProxy.policy` |
+| 当前用户 pkcheck | 通过（返回 `0`） | `pkcheck --process` |
+| 启动竞态 | `Failed to subscribe to NameOwnerChanged signal for 'net.hadess.SensorProxy': Device or resource busy` | journal |
+
+### 3.1 首个认领者的回包延迟机制（源码级）
+
+上游 `iio-sensor-proxy` 源码 `iio-src.c:514-536`：
+
+```c
+if (driver_type_exists (data, driver_type)) {
+    SensorDevice *sensor_device = DEVICE_FOR_TYPE(driver_type);
+
+    /* No other clients for this sensor? Start it */
+    if (g_hash_table_size (ht) == 1) {
+        /* Return the dbus invocation only after we receive the first
+         * reading from the sensor, so that the client has a valid
+         * measurement to work with right after calling Claim(). */
+        g_ptr_array_add (data->sensor_startup_dbus_invocations_delayed[driver_type], invocation);
+        driver_set_polling (sensor_device, TRUE);
+    } else if (...delayed 列表非空...) {
+        /* Client added while the sensor is still starting up, add it to
+         * the delayed invocation list. */
+        g_ptr_array_add (data->sensor_startup_dbus_invocations_delayed[driver_type], invocation);
+    } else {
+        /* Client added while sensor is active already, can return the
+         * invocation immediately. */
+        g_dbus_method_invocation_return_value (invocation, NULL);
+    }
+}
+```
+
+**推论**：**首个认领者的 `Claim()` 回包会被推迟到"传感器首个采样到达"为止**。
+若首个采样迟迟不来 → 回包挂死 → 客户端超时。
+这解释了为何"独立 sender 实测 78ms 返回"（当时传感器已在运行），
+却与"Mutter 认领超时 25 秒"并存。
+
+### 3.2 已知缺陷：失败 sender 滞留 client 表
+
+上游 `iio-src.c:497-503` 的 Claim 分支把 sender 写入 `clients[]` 哈希表后**才**处理延迟逻辑；
+而 `client_release()`（`iio-src.c:397-420`）只在该 sender 显式调用 Release 时才移除。
+**推论**：一次超时的认领会把 sender 永久留在表里，使后续认领继续走"传感器启动中"的延迟分支。
+
+---
+
+## 4. Mutter 层：GNOME Shell 51.2（已验证，源码级）
+
+### 4.1 面板方向托管的判定式
+
+`meta-monitor-manager.c:1162-1171`（mutter 51.2）：
+
+```c
+clutter_backend = meta_backend_get_clutter_backend (manager->backend);
+seat = clutter_backend_get_default_seat (clutter_backend);
+orientation_manager = meta_backend_get_orientation_manager (manager->backend);
+builtin_monitor = meta_monitor_manager_get_builtin_monitor (manager);
+
+panel_orientation_managed =
+  (clutter_seat_get_touch_mode (seat) &&
+   meta_orientation_manager_has_accelerometer (orientation_manager) &&
+   builtin_monitor);
+```
+
+**三个条件缺一不可。**
+
+### 4.2 touch-mode 的判定式
+
+`meta-seat-impl.c:1963-1977`（mutter 51.2）：
+
+```c
+/* No touch mode if we don't have a touchscreen, easy */
+if (!seat_impl->has_touchscreen)
+    touch_mode = FALSE;
+/* If we have a tablet mode switch, honor it being unset */
+else if (seat_impl->has_tablet_switch && !seat_impl->tablet_mode_switch_state)
+    touch_mode = FALSE;
+/* If tablet mode is enabled, go for it */
+else if (seat_impl->has_tablet_switch && seat_impl->tablet_mode_switch_state)
+    touch_mode = TRUE;
+/* If there is no tablet mode switch (eg. kiosk machines),
+ * assume touch-mode is mutually exclusive with pointers.
+ */
+else
+    touch_mode = !seat_impl->has_pointer;
+```
+
+`has_pointer` 判定（`meta-seat-impl.c:1904-1926`）：设备类型为
+`CLUTTER_POINTER_DEVICE` 或 `CLUTTER_TOUCHPAD_DEVICE` 即计入。
+
+### 4.3 本机走的是哪个分支（关键结论）
+
+| 证据 | 值 | 取证 |
+|---|---|---|
+| `Intel HID switches` 的 switch 能力 | `B:SW=2` = **只有 SW_LID 位，无 SW_TABLET_MODE** | `/proc/bus/input/devices` |
+| 该设备的 udev 属性 | `ID_INPUT=1`、`ID_INPUT_SWITCH=1`、`TAGS=:power-switch:` | `udevadm info --query=property` |
+| Surface Aggregator ACPI 设备 | **`/sys/bus/acpi/devices/` 下无 MSHW0084** | `ls` + `grep -rl` |
+| `surface_aggregator` / `surface_hid` 模块 | 文件存在但**未加载**，且无匹配的 ACPI 设备可挂 | `modinfo` / `lsmod` |
+| MSFT 1006/1007/1008 HID 集合 | **不存在** | `/sys/bus/hid/devices/` 枚举 |
+| 现有 HID 集合 | 仅 Surface Keyboard(045E:09B5)、ELAN 触摸屏、ISH sensor hub | 同上 |
+
+**结论**：本机 `has_tablet_switch == FALSE` → 走 **`touch_mode = !has_pointer`** 分支。
+
+### 4.4 实测 touch-mode 翻转与 Type Cover 的对应关系
+
+来自 `osk-gate-observer@local` 的日志（`touchmode-watch.log`）：
+
+| 时间 | 事件 | touch-mode |
+|---|---|---|
+| 00:42:14 | 恢复后，Type Cover 的指针设备尚未出现 | `true` |
+| 01:01:29 | `Microsoft Surface Keyboard Mouse` + `Touchpad` 加入 | `false` |
+| 01:02:00 / 01:02:02 | 短暂 `true` → `false`（设备重枚举抖动） | 抖动 |
+
+**结论**：Type Cover 插着 → 存在 pointer 设备 → `has_pointer=true` → `touch_mode=false`。
+
+### 4.5 Mutter 加速度计认领的状态机（源码级）
+
+`meta-orientation-manager.c:291-320`：
+
+```c
+static void
+sync_accelerometer_claimed (MetaOrientationManager *self)
+{
+  gboolean should_claim;
+  should_claim = self->iio_proxy && self->inhibited_count == 0;
+  if (self->should_claim == should_claim)
+    return;                     /* ← 提前返回：状态不变就不重发 Claim */
+  self->should_claim = should_claim;
+  if (should_claim) {
+    g_dbus_proxy_call (self->iio_proxy, "ClaimAccelerometer", NULL,
+                       G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
+                       on_accelerometer_claimed, self);
+  } else {
+    ...
+    g_dbus_proxy_call (self->iio_proxy, "ReleaseAccelerometer", ...);
+  }
+}
+```
+
+`on_accelerometer_claimed()` 失败分支（`meta-orientation-manager.c`）：
+
+```c
+v = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &error);
+if (!v) {
+  if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+    g_warning ("Failed to claim accelerometer: %s", error->message);
+  return;                        /* ← is_claimed 永远不置 TRUE，也不重试 */
+}
+self->is_claimed = TRUE;
+```
+
+`inhibited_count` 增减点（`meta-orientation-manager.c:521-537`）：
+
+```c
+void meta_orientation_manager_inhibit_tracking (MetaOrientationManager *self) {
+  self->inhibited_count++;
+  if (self->inhibited_count == 1) sync_accelerometer_claimed (self);
+}
+void meta_orientation_manager_uninhibit_tracking (MetaOrientationManager *self) {
+  self->inhibited_count--;
+  if (self->inhibited_count == 0) sync_accelerometer_claimed (self);
+}
+```
+
+**结论**：认领失败后 `should_claim` 保持 `TRUE`、`is_claimed` 保持 `FALSE`，
+`sync_accelerometer_claimed()` 因 `should_claim == should_claim` 提前返回 →
+**Mutter 永不重发 Claim**。这是 B 闸门的核心机制。
+
+### 4.6 orientation-lock 是唯一的用户态"重新触发"杠杆
+
+`meta-orientation-manager.c` 中 `orientation_lock_changed` 回调：
+
+```c
+self->orientation_locked = orientation_locked;
+if (self->orientation_locked)
+  meta_orientation_manager_inhibit_tracking (self);
+else
+  meta_orientation_manager_uninhibit_tracking (self);
+```
+
+inhibit/unhibit 在 `inhibited_count` 跨过 1/0 边界时调用 `sync_accelerometer_claimed()`，
+此时 `should_claim` 发生翻转 → 提前返回不成立 → **重新发出 Claim**。
+
+**实测已验证**：2026-12-24 01:32 翻转 orientation-lock 后，
+journal 中**再无任何 `Failed to claim accelerometer`**，
+且 `iio:device3/buffer/enable == 1`。
+
+### 4.7 Mutter 认领超时的实测时间线
+
+| 时间 | 事件 |
+|---|---|
+| 2026-12-24 00:42:06 | `PM: resume exit`（resume 完成） |
+| 2026-12-24 00:42:31 | `gnome-shell[1197]: Failed to claim accelerometer: 已到超时限制` |
+
+**间隔 = 25 秒 = GDBus 默认 `g_dbus_proxy_call` 超时**（`timeout=-1` → 默认 25s）。
+与 §3.1 的"首认领者回包延迟到首个采样"机制吻合。
+
+历史同款证据：
+
+| 日期 | 日志 |
+|---|---|
+| 2026-12-16 13:26:43 | `Failed to claim accelerometer: 已到超时限制` |
+| 2026-12-19 15:18:06 | `Failed to claim accelerometer: AccessDenied: Not Authorized: Sensor claim not allowed` |
+| 2026-12-20 00:16:30 | `Failed to release accelerometer: AccessDenied` |
+
+### 4.8 GNOME 51 内置的 Auto Rotate 开关及其可见性条件（关键）
+
+`js/ui/status/autoRotate.js`（GNOME Shell 51.2）：
+
+```js
+const RotationToggle = GObject.registerClass(
+class RotationToggle extends QuickToggle {
+    _init() {
+        this._systemActions = new SystemActions.getDefault();
+        super._init({ title: _('Auto Rotate'), });
+        this._systemActions.bind_property('can-lock-orientation',
+            this, 'visible', ...);
+        this._systemActions.bind_property('orientation-lock-icon',
+            this, 'icon-name', ...);
+        this._settings = new Gio.Settings({
+            schema_id: 'org.gnome.settings-daemon.peripherals.touchscreen',
+        });
+        this._settings.bind('orientation-lock', this, 'checked',
+            Gio.SettingsBindFlags.INVERT_BOOLEAN);
+        this.connect('clicked', () => this._systemActions.activateLockOrientation());
+    }
+});
+```
+
+`js/misc/systemActions.js`（GNOME Shell 51.2）：
+
+```js
+_updateOrientationLock () {
+    const available = this._monitorManager.get_panel_orientation_managed();
+    this._actions.get(LOCK_ORIENTATION_ACTION_ID).available = available;
+    this.notify('can-lock-orientation');
+}
+```
+
+**结论（对产品设计有直接影响）**：
+
+- GNOME 51 的快速设置里**已存在** "Auto Rotate" 开关。
+- 它的**可见性**绑定 `can-lock-orientation` = `panel_orientation_managed`。
+- 而 `panel_orientation_managed` 要求 `touch_mode == true`。
+- **⇒ Type Cover 插着时，GNOME 自带的 Auto Rotate 开关会整个从快速设置里消失。**
+
+这解释了用户侧"自动旋转开关不见了"的直观体验，
+也说明本项目**不应重复实现**一个 Auto Rotate 开关，
+而应聚焦于"状态可见 + 故障恢复 + 引导"。
+
+---
+
+## 5. GNOME 51 可用 API 清单（已验证）
+
+### 5.1 Mutter typelib（`/usr/lib64/mutter-51/Meta-51.typelib`）
+
+| 符号/成员 | 位置 | 说明 |
+|---|---|---|
+| `get_monitor_manager` / `get_orientation_manager` | **`Meta.Backend`**（扩展内 `global.backend.get_monitor_manager()`；`global.backend.get_orientation_manager()`） | **不是** `Meta` 顶层函数；`Meta-51.typelib` 顶层无此二名（2026-12-24 用 `LD_LIBRARY_PATH=/usr/lib64/mutter-51 GI_TYPELIB_PATH=/usr/lib64/mutter-51 gjs -m` 枚举 `Object.keys(Meta)` 确认；`touchup@mityax` 也用 `global.backend.get_monitor_manager()`） |
+| `get_panel_orientation_managed` / `panel_orientation_managed` | `Meta.MonitorManager` | 读取托管状态；属性 notify 为 `notify::panel-orientation-managed` |
+| `get_orientation` / `has_accelerometer` / `inhibit_tracking` / `uninhibit_tracking` | `Meta.OrientationManager` | 方向与认领状态接口 |
+| `orientation-changed` / `sensor-active` | `Meta.OrientationManager` 信号 | 方向/传感器事件 |
+
+**⇒ 扩展通过 `global.backend.get_monitor_manager()` 访问托管状态，可 `import Meta from 'gi://Meta'` 使用类型与方法。**
+
+### 5.2 Mutter DisplayConfig D-Bus 接口（session bus）
+
+`org.gnome.Mutter.DisplayConfig` / `/org/gnome/Mutter/DisplayConfig`：
+
+| 成员 | 说明 |
+|---|---|
+| `GetCurrentState` | 返回 (serial, monitors, properties)，含 builtin monitor 与当前 transform |
+| `ApplyMonitorsConfig(serial, method, logical_monitors, properties)` | 应用显示器配置；`method` 为枚举 |
+| `ApplyMonitorsConfigAllowed` (property) | 实测 `(true,)` |
+| `ApplyConfiguration` / `ApplyMonitorsConfigAllowed` | 另有配置应用路径 |
+| `GetResources` | 资源枚举 |
+| `MonitorsChanged` (signal) | 显示器配置变化通知 |
+| `PanelOrientationManaged` (property) | 实测 `(<false>,)` |
+
+### 5.3 GSettings
+
+| Schema | Key | 用途 |
+|---|---|---|
+| `org.gnome.settings-daemon.peripherals.touchscreen` | `orientation-lock` (bool) | 方向锁定；Mutter 的 `CONF_SCHEMA` 与 `ORIENTATION_LOCK_KEY` 即此二者 |
+
+### 5.4 GNOME Shell 51 快速设置（`js/ui/status/autoRotate.js`）已存在
+
+**不重复造轮子的依据。**
+
+### 5.5 运行时与资源事实（已验证，2026-12-24）
+
+| 事实 | 证据 |
+|---|---|
+| session bus `org.gnome.SessionManager` 无 `PrepareForSleep` | `gdbus introspect --session --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager` 无该信号（成员仅为生命周期/Inhibit/SessionRunning 等） |
+| 睡眠唤醒信号在 system bus `org.freedesktop.login1` | `gdbus introspect --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1` 含 `PrepareForSleep(b start)` |
+| `Meta`/`Clutter` typelib 默认无法在独立 `gjs` 中加载 | 独立 `gjs -m` 导入 `gi://Meta` 报 `Typelib file for namespace 'Meta' (any version) not found`；加 `LD_LIBRARY_PATH=/usr/lib64/mutter-51 GI_TYPELIB_PATH=/usr/lib64/mutter-51` 后可加载 `Meta` 并可枚举 `Meta.Backend` 方法；`global.backend` 等运行态对象仍只在 gnome-shell 进程内存在 |
+| 6 个状态图标在 Adwaita symbolic 主题中存在 | `find /usr/share/icons -name '<name>.svg'` 命中：`object-select-symbolic`、`rotation-locked-symbolic`、`dialog-warning-symbolic`、`dialog-error-symbolic`、`computer-fail-symbolic`、`preferences-system-symbolic` |
+| 只读探测代理属性无需 Claim | `gdbus call --system --dest net.hadess.SensorProxy ... Properties.GetAll net.hadess.SensorProxy` 直接返回 `HasAccelerometer=<true>`、`AccelerometerOrientation=<'normal'>` |
+| `orientation-lock` GSettings 可读 | `gjs -m` 独立进程中 `Gio.Settings` 读取 `org.gnome.settings-daemon.peripherals.touchscreen` 的 `orientation-lock` 返回 `false` |
+| 认领失败日志可过滤 | `journalctl -b --no-pager -o short-iso -g 'Failed to claim accelerometer' _COMM=gnome-shell` 返回 3 条历史失败（14:41:59 / 15:30:40 / 15:30:41） |
+| 可在隔离 headless GNOME Shell 中加载扩展 | `dbus-run-session` + `gnome-shell --headless --wayland --wayland-display=srm-test --virtual-monitor 1280x800`，临时 `XDG_DATA_HOME` 装扩展、`GSETTINGS_BACKEND=keyfile` + `gsettings set org.gnome.shell enabled-extensions`，`gnome-extensions info` 状态 `ACTIVE`（V0.1 实测；不触碰真实会话） |
+
+---
+
+## 6. 参考实现：Screen Rotate 扩展（路线 B 的可行性证据）
+
+来源：`apebl/gnome-shell-extension-screen-autorotate`（上游，53★ / 29 fork），
+`shyzus/...` 为活跃 fork（2026-12-14 仍有推送）。
+描述即其定位："Enable screen rotation regardless of touch mode"。
+
+### 6.1 它的做法（`extension.js`）
+
+```js
+class SensorProxy {
+    constructor(rotate_cb) {
+        this._watcher_id = Gio.bus_watch_name(
+            Gio.BusType.SYSTEM, 'net.hadess.SensorProxy', ...);
+    }
+    enable() {
+        this._proxy.call_sync('ClaimAccelerometer', null, Gio.DBusCallFlags.NONE, -1, null);
+    }
+    properties_changed(proxy, changed, invalidated) {
+        for (let [name, value] of Object.entries(properties)) {
+            if (name != 'AccelerometerOrientation') continue;
+            this._rotate_cb(value.unpack());     // ← 自己认领、自己收方向
+        }
+    }
+}
+
+class ScreenAutorotate {
+    _override_system_actions() {
+        // 猴补丁：强制 "Lock Orientation" 动作永远 available
+        this._system_actions._updateOrientationLock = function() {
+            this._actions.get(SystemActions.LOCK_ORIENTATION_ACTION_ID).available = true;
+            this.notify('can-lock-orientation');
+        };
+        this._system_actions._updateOrientationLock();
+    }
+    rotate_to(orientation) {
+        let target = Orientation[orientation];    // normal/left-up/bottom-up/right-up
+        GLib.spawn_async(Me.path, ['gjs', `${Me.path}/rotator.js`, `${target}`], ...);
+    }
+}
+```
+
+### 6.2 它的旋转落地方式（`rotator.js`）
+
+```js
+function rotate_to(transform) {
+    let state = get_state();                      // GetCurrentState
+    let builtin_monitor = state.builtin_monitor;
+    let logical_monitor = state.get_logical_monitor_for(builtin_monitor.connector);
+    logical_monitor.transform = transform;
+    let variant = state.pack_to_apply(BusUtils.Methods['temporary']);  // ← temporary，不落盘
+    call_dbus_method('ApplyMonitorsConfig', variant);
+}
+```
+
+### 6.3 对本项目的三点启示
+
+1. **路线 B 在架构上成立**：扩展自建 SensorProxy 认领、自收 `AccelerometerOrientation`，
+   自调 `ApplyMonitorsConfig`（method = temporary）——全程不依赖 Mutter 的 touch-mode 判定。
+2. **与 Mutter 存在"抢传感器"关系**：扩展与 Mutter 会同时向 `iio-sensor-proxy` 认领。
+   本项目实测代理允许多 sender 并发认领（§3），因此二者可共存，
+   但**必须实测扩展自建认领不会让 Mutter 的认领失败**。
+3. **移植成本**：上游代码基于 GNOME 3.x 时代的 `imports.*` API，
+   GNOME 51 需改写为 ESM（`import ... from 'gi://...'` / `resource:///...`）。
+   `Main.panel.statusArea.aggregateMenu._system._systemActions` 这一路径在 51 的结构也需重新定位
+   （GNOME 51 已改为 `SystemActions.getDefault()` 单例，见 §4.8）。
+
+---
+
+## 7. 尚未验证的假设（必须在开发中坐实）
+
+| # | 假设 | 影响 | 验证手段 |
+|---|---|---|---|
+| H1 | 首个加速计采样在 resume 后延迟超过 25 秒，是认领超时的直接原因 | B 闸门根因定性 | **已验证（T-1，2026-12-24，见 §10）** |
+| H2 | 拔掉 Type Cover 后，原生 Mutter 自动旋转可完全恢复 | A 闸门的产品结论 | **已验证（T-0，2026-12-24，见 §9）** |
+| H3 | GNOME 自带 Auto Rotate 开关在 touch-mode 消失时确实不可见 | 交互设计依据 | **已验证（T-6，2026-12-24，见 §12）** |
+| H4 | 扩展自建 SensorProxy 认领不会破坏 Mutter 的认领 | 路线 B 前置条件 | 路线 B 实现后同查 Mutter `is_claimed` 效果 |
+| H5 | `ApplyMonitorsConfig` 的 `temporary` 方法不会写 `monitors.xml` | 路线 B 副作用控制 | 检查 `~/.config/monitors.xml` mtime |
+
+---
+
+## 8. 权限模型基线
+
+| 需求 | 是否需要 root | 依据 |
+|---|---|---|
+| 读 GSettings / D-Bus / sysfs / journal | 否 | 实测全部可读 |
+| 翻转 `orientation-lock` | 否 | GSettings 用户级 |
+| 扩展自建 SensorProxy 认领 | 否 | polkit `allow_active=yes`，实测独立 sender 认领成功 |
+| `systemctl restart iio-sensor-proxy` | **是** | systemd 系统级服务 |
+
+**⇒ 唯一需要提权的动作是重启代理。**
+按 idea.md 的要求，必须用受限 Polkit 动作或专用 systemd 服务实现，
+**禁止**在界面里出现无限制的 sudo 命令。
+
+---
+
+## 9. T-0 实验结果（2026-12-24，已验证）
+
+原始数据与完整时间线：`experiments/T-0/results.md`、`raw.jsonl`、`phases.jsonl`、`T-0.x-collect-state.txt`。
+采集方式：`scripts/probe-state.py` 1 Hz 采样 + `scripts/collect-state.sh` + `osk-gate-observer@local` 日志 + `journalctl -b`。
+
+### 9.1 矩阵结果
+
+| # | 条件 | touch-mode | PanelOrientationManaged | AccelerometerOrientation | transform | 指针设备 | buffer/enable | 新增认领失败 |
+|---|---|---|---|---|---|---|---|---|
+| T-0.1 | 插盖，横屏（normal），静止 | false | false | normal | 0 | 2 | 0 | 0 |
+| T-0.2 | 插盖，竖屏（left-up），静止 | false | false | left-up | 0 | 2 | 0 | 0 |
+| T-0.3 | 拔盖，竖屏（left-up），静止 | true | true | left-up | 1 | 0 | 1 | 0 |
+| T-0.4 | 拔盖，横屏（normal），静止 | true | true | normal | 0 | 0 | 1 | 0 |
+| T-0.5 | 拔盖，横屏，睡眠→唤醒 | true | true | normal | 0 | 0 | 1 | **1** |
+| T-0.6 | 插盖，横屏，睡眠→唤醒 | false | false | normal | 0 | 2 | 0 | 0（唤醒后 >86 s） |
+
+### 9.2 已验证结论
+
+- **A 闸门成立**：插盖时 `touch-mode=false`、`PanelOrientationManaged=false`；设备由横屏转到竖屏，传感器方向已变为 `left-up`，但 `transform` 保持 0，原生自动旋转不生效。
+- **H2 成立（本机单会话）**：拔盖后 `touch-mode=true`、`PanelOrientationManaged=true`、`buffer/enable=1`；`left-up → transform=1`，转回横屏 `normal → transform=0`，原生自动旋转恢复。
+- **B 闸门在拔盖状态睡眠唤醒后复现**：T-0.5 于 14:41:24 suspend entry、14:41:34 resume exit、14:41:59 出现 `Failed to claim accelerometer: 已到超时限制`（resume 后 25 s）；期间 `PanelOrientationManaged=true`、`buffer/enable=1`，二者均不能证明认领成功。
+- **T-0.6（插盖唤醒）未触发新的认领失败**：锁屏 14:46:08 扩展 disable；resume 14:46:29；解锁 14:46:33 扩展 enable（`touch-mode=false`、`buffer/enable=0`）；至 14:47:55 无新增 `Failed to claim accelerometer`。
+- **T-0.2 瞬态（非可用路径）**：14:34:04.250–14:34:06.493 出现约 2.2 s `touch-mode=true / PanelOrientationManaged=true / transform=1`，随后回退；期间指针设备仍为 2，observer 无 seat 设备增删日志。机理待查。
+- **扩展锁屏生命周期**：`session-modes: ["user"]` 的扩展在锁屏时 disable、解锁后 enable（14:41:15/42、14:46:08/33），扩展 enable 后必须重新探测，不能依赖旧缓存。
+- **认领失败后的代理状态**：T-0.5 中 Mutter 认领超时后 `buffer/enable` 仍为 1（14:42:19 实测），与 §3.2「失败 sender 滞留 clients[]」推论一致。
+
+---
+
+## 10. T-1 实验结果（2026-12-24，已验证）
+
+原始数据与完整时间线：`experiments/T-1/results.md`、`raw.jsonl`、`trial{1,2,3}-proxy.log`。
+条件：拔盖、`G_MESSAGES_DEBUG=all`、proxy PID 69970、1 Hz 采样（含 `in_accel_*_raw`）。
+
+### 10.1 试验结果
+
+| 试验 | 挂起方式 | 睡眠时长 | resume 后首个 IIO buffer 样本 | Claim 超时 |
+|---|---|---|---|---|
+| 1 | 电源菜单（gnome-session-s） | 112.2 s | +12 ms | 无 |
+| 2 | 电源菜单（gnome-session-s） | 482.3 s | +16 ms | 无 |
+| 3 | 锁屏（菜单）→ 等 proxy 释放（15:29:20.465，`buffer/enable` 1→0）→ 电源键挂起（gsd-media-keys） | 45.6 s | **未出现（≥197 s 仍无）** | **两条：15:30:40.048、15:30:41.859** |
+
+### 10.2 已验证结论
+
+- **H1 成立**：Trial 3 复现认领超时；resume 后 proxy 持续 `No new data available on 'iio:device1'`，≥197 s 无 `Accel read from IIO`，超过 25 s 阈值。
+- **复现前提**：挂起前加速度计已被释放（`buffer/enable=0`，锁屏后 proxy `ReleaseAccelerometer`）。Trial 1/2 未释放（`buffer/enable` 保持 1），resume 后首个样本 +12/+16 ms，Claim 立即成功。
+- **精确化**：H1 中的「首个采样」指 iio-sensor-proxy 的 IIO buffer 样本，不是 sysfs 原始属性不可读——Trial 3 期间 `in_accel_x/y/z_raw` 每次读取仍在变化。
+- **双超时**：挂起前 Claim（15:29:30.314）与 resume 后 Claim（15:30:16.923）各挂 25 s，故 `Failed to claim accelerometer` 出现两条（间隔约 1.8 s）。
+- **failed Claim 后 buffer 仍为 1**：resume 后 `buffer/enable=1` 且超时后不变，支持 §3.2 的 `clients[]` 滞留推论。
+
+---
+
+## 11. T-2 实验结果（2026-12-24，已验证）
+
+原始数据与时间线：`experiments/T-2/results.md`、`t2-proxy.log`、`raw.jsonl`。
+前置：T-1 Trial 3 结束后的认领失败态（`claim_fail_count=3`，≥197 s 无 IIO buffer 样本，`buffer/enable=1`，拔盖，proxy PID 69970，debug 开启）。
+
+| 项 | 结果 |
+|---|---|
+| 操作 | `sudo systemctl restart iio-sensor-proxy`（15:39:20.358 停旧 / 15:39:20.412 启新 PID 97512） |
+| Mutter 重新 Claim | **是**：15:39:21.615 `ClaimAccelerometer` |
+| 数据恢复 | 15:39:21.552 buffer 0.5 s 无数据 → 15:39:21.553 `Found IIO poll accelerometer` 回退 polling → 15:39:21.726 首条 `Accel read from IIO`，之后 ~0.7 s/次（至 15:41:16 共 132 条） |
+| 是否再次超时 | **否**：至 15:41:16（Claim 后 115 s）无新增 `Failed to claim accelerometer`，`claim_fail_count` 仍为 3 |
+| `buffer/enable` | **0**（polling 模式，未使用 IIO buffer） |
+| 其他状态 | `touch-mode=true`、`PanelOrientationManaged=true`、`orientation=normal`、`transform=0`、`orientation_lock=false` |
+
+**结论**：
+- Q5：代理消失/重现后 Mutter 会自动重新认领；重启代理在本故障态有效（故障清除、数据恢复）。**V0.3 `restartSensorProxy` 保留**。
+- 重启后的恢复路径是 proxy 的 IIO buffer 超时回退（polling）；因此 `buffer/enable` 不是有效健康判据，健康判定应看方向数据是否更新（C1/健康模型）。
+- 局限：单次验证；未追加倾斜后的端到端 transform 验证；底层 IIO buffer 失效（§10）未被修复，只是被 polling 回退绕过。
+
+---
+
+## 12. T-6 实验结果（2026-12-24，已验证）
+
+原始数据：`experiments/T-6/results.md`、`raw.jsonl`、`detached-state.json`、`final-state.json`。
+
+| 条件 | touch-mode | PanelOrientationManaged | orientation-lock | 快速设置 Auto Rotate 开关 |
+|---|---|---|---|---|
+| 插着 Type Cover | false | false | false | **无** |
+| 拔掉 Type Cover | true | true | false | **有** |
+
+- **H3 成立**：开关可见性与 `PanelOrientationManaged` 同步（false → 无，true → 有）；插盖时开关从快速设置完全消失。
+- 用户观察：「插盖无，拔盖有」。
+- 期间触控板再次失灵（KI-1 第二次出现，已记录于 `docs/05-known-issues.md`）；本次无 `usbhid` 报错。

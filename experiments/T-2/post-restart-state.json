@@ -1,0 +1,1 @@
+{"ts": "2026-12-24T15:40:54.311+08:00", "touch_mode": true, "panel_orientation_managed": true, "has_accelerometer": true, "orientation": "normal", "tilt": "tilted-down", "orientation_lock": false, "transform": 0, "pointer_devices": [], "claim_fail_count": 3, "accel_buffer_enabled": "0", "accel_raw": {"device": "iio:device1", "x": 7840, "y": -719839, "z": -662146}}

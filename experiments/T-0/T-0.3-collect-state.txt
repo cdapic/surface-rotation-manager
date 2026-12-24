@@ -1,0 +1,21 @@
+=== 时间 ===
+2026-12-24T14:36:46+08:00
+=== 版本 ===
+GNOME Shell 51.2
+7.3.9-300.fc45.x86_64
+mutter-51.2-1.fc45.x86_64
+iio-sensor-proxy-3.9-3.fc45.x86_64
+=== Mutter 托管 ===
+(<true>,)
+=== 代理属性 ===
+({'HasAccelerometer': <true>, 'AccelerometerOrientation': <'left-up'>, 'AccelerometerTilt': <'tilted-down'>, 'HasAmbientLight': <true>, 'LightLevelUnit': <'lux'>, 'LightLevel': <9.1600000000000001>, 'HasProximity': <false>, 'ProximityNear': <false>},)
+=== orientation-lock ===
+false
+=== IIO 原始值 ===
+  685619 74543 -743146
+  709834 -14953 -720960
+  728102 -16129 -722943
+  buffer/enable=1
+=== 指针设备（tablet-mode 兜底判定）===
+=== 认领失败 ===
+  count=0

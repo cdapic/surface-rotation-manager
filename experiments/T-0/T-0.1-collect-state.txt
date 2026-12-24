@@ -1,0 +1,23 @@
+=== 时间 ===
+2026-12-24T14:33:23+08:00
+=== 版本 ===
+GNOME Shell 51.2
+7.3.9-300.fc45.x86_64
+mutter-51.2-1.fc45.x86_64
+iio-sensor-proxy-3.9-3.fc45.x86_64
+=== Mutter 托管 ===
+(<false>,)
+=== 代理属性 ===
+({'HasAccelerometer': <true>, 'AccelerometerOrientation': <'normal'>, 'AccelerometerTilt': <'tilted-down'>, 'HasAmbientLight': <true>, 'LightLevelUnit': <'lux'>, 'LightLevel': <9.1600000000000001>, 'HasProximity': <false>, 'ProximityNear': <false>},)
+=== orientation-lock ===
+false
+=== IIO 原始值 ===
+  12701 -809505 -548035
+  15700 -810477 -549948
+  13703 -811516 -546011
+  buffer/enable=0
+=== 指针设备（tablet-mode 兜底判定）===
+  Microsoft Surface Keyboard Mouse
+  Microsoft Surface Keyboard Touchpad
+=== 认领失败 ===
+  count=0

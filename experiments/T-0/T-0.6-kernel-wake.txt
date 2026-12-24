@@ -1,0 +1,79 @@
+2026-12-24T14:46:29.412538+08:00 host kernel: Freezing user space processes
+2026-12-24T14:46:29.443573+08:00 host kernel: Freezing user space processes completed (elapsed 0.001 seconds)
+2026-12-24T14:46:29.443965+08:00 host kernel: OOM killer disabled.
+2026-12-24T14:46:29.444249+08:00 host kernel: Freezing remaining freezable tasks
+2026-12-24T14:46:29.444522+08:00 host kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+2026-12-24T14:46:29.444804+08:00 host kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+2026-12-24T14:46:29.445028+08:00 host kernel: hid-multitouch 0003:045E:09B5.000F: usb_submit_urb(ctrl) failed: -1
+2026-12-24T14:46:29.448876+08:00 host kernel: usbhid 1-7:1.3: suspend error -5
+2026-12-24T14:46:29.452483+08:00 host kernel: PM: suspend devices took 10.351 seconds
+2026-12-24T14:46:29.452877+08:00 host kernel: ------------[ cut here ]------------
+2026-12-24T14:46:29.453418+08:00 host kernel: Component: suspend devices, time: 10351
+2026-12-24T14:46:29.453732+08:00 host kernel: WARNING: kernel/power/suspend_test.c:53 at suspend_test_finish+0x55/0x70, CPU#2: systemd-sleep/63131
+2026-12-24T14:46:29.454014+08:00 host kernel: Modules linked in: binfmt_misc overlay rfcomm snd_seq_dummy snd_hrtimer nf_conntrack_netbios_ns nf_conntrack_broadcast nft_fib_inet nft_fib_ipv4 nft_fib_ipv6 nft_fib nft_reject_inet nf_reject_ipv4 nf_reject_ipv6 nft_reject nft_ct nft_chain_nat nf_nat nf_conntrack nf_defrag_ipv6 nf_defrag_ipv4 nf_tables snd_hda_codec_intelhdmi snd_hda_codec_hdmi snd_hda_codec_alc269 snd_hda_codec_realtek_lib qrtr snd_hda_scodec_component snd_hda_codec_generic snd_hda_intel snd_sof_pci_intel_skl snd_sof_intel_hda_generic soundwire_intel snd_sof_intel_hda_sdw_bpt snd_sof_intel_hda_common snd_soc_hdac_hda snd_sof_intel_hda_mlink snd_sof_intel_hda soundwire_cadence snd_sof_pci snd_sof_xtensa_dsp snd_sof snd_sof_utils snd_soc_acpi_intel_match snd_soc_acpi_intel_sdca_quirks soundwire_generic_allocation snd_soc_sdw_utils snd_soc_acpi crc8 soundwire_bus snd_soc_sdca bnep snd_soc_avs snd_soc_hda_codec snd_hda_ext_core snd_hda_codec intel_rapl_msr intel_uncore_frequency intel_uncore_frequency_common snd_hda_core snd_intel_dspcfg
+2026-12-24T14:46:29.454660+08:00 host kernel:  snd_intel_sdw_acpi snd_hwdep iwlmvm intel_tcc_cooling sunrpc x86_pkg_temp_thermal dw9719 intel_powerclamp snd_soc_core coretemp snd_compress ac97_bus mei_pxp mei_hdcp kvm_intel mac80211 snd_pcm_dmaengine gpio_tps68470 kvm libarc4 snd_seq snd_seq_device iwlwifi btusb snd_pcm irqbypass rapl intel_cstate btmtk intel_uncore snd_timer snd cfg80211 btrtl btbcm pcspkr intel_wmi_thunderbolt wmi_bmof btintel soundcore bluetooth mei_me mei hid_sensor_gyro_3d rfkill ipu3_cio2 hid_sensor_rotation hid_sensor_accel_3d ipu3_imgu(C) hid_sensor_als processor_thermal_device_pci_legacy processor_thermal_device hid_sensor_trigger processor_thermal_wt_hint idma64 hid_sensor_iio_common platform_temperature_control kfifo_buf processor_thermal_soc_slider industrialio ipu_bridge processor_thermal_rfim videobuf2_dma_sg videobuf2_memops videobuf2_v4l2 processor_thermal_rapl intel_pch_thermal intel_rapl_common processor_thermal_wt_req videobuf2_common processor_thermal_power_floor intel_xhci_usb_role_switch processor_thermal_mbox
+2026-12-24T14:46:29.455288+08:00 host kernel:  intel_soc_dts_iosf vfat soc_button_array fat intel_skl_int3472_tps68470 ov7251 ov8865 ov5693 v4l2_cci v4l2_fwnode tps68470_regulator v4l2_async clk_tps68470 intel_pmc_core videodev intel_skl_int3472_discrete pmt_telemetry intel_skl_int3472_common pmt_discovery pmt_class mc intel_hid int3403_thermal int340x_thermal_zone intel_pmc_ssram_telemetry intel_pmc_pwrm_telemetry int3400_thermal intel_vsec sparse_keymap acpi_pad acpi_thermal_rel joydev zram lz4hc_compress hid_sensor_hub intel_ishtp_hid i915 nvme rtsx_pci_sdmmc mmc_core nvme_core ucsi_acpi typec_ucsi typec drm_buddy nvme_keyring i2c_algo_bit video rtsx_pci thunderbolt nvme_auth i2c_hid_acpi i2c_hid wmi ttm intel_oc_wdt drm_display_helper pinctrl_sunrisepoint intel_ish_ipc intel_ishtp cec serio_raw hid_multitouch fuse i2c_dev
+2026-12-24T14:46:29.455644+08:00 host kernel: CPU: 2 UID: 0 PID: 63131 Comm: systemd-sleep Tainted: G        WC          7.3.9-300.fc45.x86_64 #1 PREEMPT(lazy) 
+2026-12-24T14:46:29.455948+08:00 host kernel: Tainted: [W]=WARN, [C]=CRAP
+2026-12-24T14:46:29.456384+08:00 host kernel: Hardware name: Microsoft Corporation Surface Go 2/Surface Go 2, BIOS 1.0.31 06/04/2024
+2026-12-24T14:46:29.456760+08:00 host kernel: RIP: 0010:suspend_test_finish+0x5a/0x70
+2026-12-24T14:46:29.457027+08:00 host kernel: Code: d8 f7 f6 48 89 fe 48 c7 c7 b8 c4 70 b7 89 d1 89 c2 e8 1a 27 00 00 81 fb 10 27 00 00 76 11 48 8d 3d 1b 7e 0a 03 89 da 4c 89 e6 <67> 48 0f b9 3a 5b 5d 41 5c c3 cc cc cc cc 0f 1f 84 00 00 00 00 00
+2026-12-24T14:46:29.457376+08:00 host kernel: RSP: 0018:ffffd04c6924bbb8 EFLAGS: 00010206
+2026-12-24T14:46:29.457732+08:00 host kernel: RAX: 0000000000000027 RBX: 000000000000286f RCX: 0000000000000082
+2026-12-24T14:46:29.458126+08:00 host kernel: RDX: 000000000000286f RSI: ffffffffb7805605 RDI: ffffffffb86bd870
+2026-12-24T14:46:29.458539+08:00 host kernel: RBP: 0000000000000001 R08: 0000000000000000 R09: ffffffffb836c370
+2026-12-24T14:46:29.458833+08:00 host kernel: R10: 3fffffffffffdfff R11: ffffd04c6924b9a8 R12: ffffffffb7805605
+2026-12-24T14:46:29.459121+08:00 host kernel: R13: ffffd04c6924bcb8 R14: 0000000000000004 R15: 0000000000000000
+2026-12-24T14:46:29.459432+08:00 host kernel: FS:  00007fe59d9dfd00(0000) GS:ffff8da86db3f000(0000) knlGS:0000000000000000
+2026-12-24T14:46:29.459751+08:00 host kernel: CS:  0010 DS: 0000 ES: 0000 CR0: 0000000080050033
+2026-12-24T14:46:29.460374+08:00 host kernel: CR2: 00007f31683274e0 CR3: 00000001049c4006 CR4: 00000000003726f0
+2026-12-24T14:46:29.460627+08:00 host kernel: Call Trace:
+2026-12-24T14:46:29.460940+08:00 host kernel:  <TASK>
+2026-12-24T14:46:29.461342+08:00 host kernel:  suspend_devices_and_enter+0x14c/0x2a0
+2026-12-24T14:46:29.461766+08:00 host kernel:  enter_state+0x254/0x550
+2026-12-24T14:46:29.462040+08:00 host kernel:  pm_suspend+0x4a/0xa0
+2026-12-24T14:46:29.462338+08:00 host kernel:  state_store+0x2e/0x60
+2026-12-24T14:46:29.462607+08:00 host kernel:  kernfs_fop_write_iter+0x182/0x210
+2026-12-24T14:46:29.462896+08:00 host kernel:  vfs_write+0x281/0x570
+2026-12-24T14:46:29.463512+08:00 host kernel:  ksys_write+0x7b/0x110
+2026-12-24T14:46:29.463768+08:00 host kernel:  do_syscall_64+0xc2/0x4a0
+2026-12-24T14:46:29.463994+08:00 host kernel:  ? do_anonymous_page+0xca/0x5a0
+2026-12-24T14:46:29.464337+08:00 host kernel:  ? __handle_mm_fault+0x47c/0x6e0
+2026-12-24T14:46:29.464827+08:00 host kernel:  ? count_memcg_events+0xdb/0x210
+2026-12-24T14:46:29.465268+08:00 host kernel:  ? handle_mm_fault+0x1e0/0x370
+2026-12-24T14:46:29.465515+08:00 host kernel:  ? do_user_addr_fault+0x2c7/0x850
+2026-12-24T14:46:29.465725+08:00 host kernel:  ? irqentry_exit+0x45/0x740
+2026-12-24T14:46:29.466016+08:00 host kernel:  ? do_syscall_64+0x37/0x4a0
+2026-12-24T14:46:29.466503+08:00 host kernel:  ? __irq_exit_rcu+0x4c/0x110
+2026-12-24T14:46:29.466759+08:00 host kernel:  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+2026-12-24T14:46:29.466988+08:00 host kernel: RIP: 0033:0x7fe59cf678c8
+2026-12-24T14:46:29.467323+08:00 host kernel: Code: 36 f5 08 00 64 89 10 48 c7 c2 ff ff ff ff c9 48 89 d0 c3 0f 1f 80 00 00 00 00 45 31 c9 45 31 c0 45 31 d2 b8 01 00 00 00 0f 05 <48> 89 c2 48 3d 00 f0 ff ff 77 0d c9 48 89 d0 c3 0f 1f 84 00 00 00
+2026-12-24T14:46:29.467617+08:00 host kernel: RSP: 002b:00007ffe297d4270 EFLAGS: 00000246 ORIG_RAX: 0000000000000001
+2026-12-24T14:46:29.468156+08:00 host kernel: RAX: ffffffffffffffda RBX: 000055bbb9ab0400 RCX: 00007fe59cf678c8
+2026-12-24T14:46:29.468525+08:00 host kernel: RDX: 0000000000000004 RSI: 000055bbb9ab92e0 RDI: 0000000000000007
+2026-12-24T14:46:29.468824+08:00 host kernel: RBP: 00007ffe297d4280 R08: 0000000000000000 R09: 0000000000000000
+2026-12-24T14:46:29.469171+08:00 host kernel: R10: 0000000000000000 R11: 0000000000000246 R12: 0000000000000004
+2026-12-24T14:46:29.469738+08:00 host kernel: R13: 0000000000000004 R14: 000055bbb9ab92e0 R15: 0000000000000000
+2026-12-24T14:46:29.470013+08:00 host kernel:  </TASK>
+2026-12-24T14:46:29.470306+08:00 host kernel: ---[ end trace 0000000000000000 ]---
+2026-12-24T14:46:29.470553+08:00 host kernel: intel_pch_thermal 0000:00:14.2: CPU-PCH is cool [35C]
+2026-12-24T14:46:29.473690+08:00 host kernel: ACPI: EC: interrupt blocked
+2026-12-24T14:46:29.474227+08:00 host kernel: ACPI: EC: interrupt unblocked
+2026-12-24T14:46:29.474543+08:00 host kernel: i915 0000:00:02.0: vgaarb: VGA decodes changed: olddecodes=io,decodes=io:owns=io+mem
+2026-12-24T14:46:29.477605+08:00 host kernel: PM: resume devices took 0.375 seconds
+2026-12-24T14:46:29.477915+08:00 host kernel: OOM killer enabled.
+2026-12-24T14:46:29.479224+08:00 host kernel: Restarting tasks: Starting
+2026-12-24T14:46:29.479546+08:00 host kernel: Restarting tasks: Done
+2026-12-24T14:46:29.479785+08:00 host kernel: efivarfs: resyncing variable state
+2026-12-24T14:46:29.480000+08:00 host kernel: mei_hdcp 0000:00:16.0-b638ab7e-94e2-4ea2-a552-d1c54b627f04: bound 0000:00:02.0 (ops i915_hdcp_ops [i915])
+2026-12-24T14:46:29.610152+08:00 host kernel: efivarfs: finished resyncing variable state
+2026-12-24T14:46:29.610304+08:00 host kernel: random: crng reseeded on system resumption
+2026-12-24T14:46:29.613927+08:00 host kernel: PM: suspend exit
+2026-12-24T14:46:30.900176+08:00 host kernel: wlp1s0: authenticate with xx:xx:xx:xx:xx:xx (local address=xx:xx:xx:xx:xx:xx)
+2026-12-24T14:46:30.902427+08:00 host kernel: wlp1s0: send auth to xx:xx:xx:xx:xx:xx (try 1/3)
+2026-12-24T14:46:30.906309+08:00 host kernel: wlp1s0: authenticated
+2026-12-24T14:46:30.906456+08:00 host kernel: wlp1s0: associate with xx:xx:xx:xx:xx:xx (try 1/3)
+2026-12-24T14:46:30.915153+08:00 host kernel: wlp1s0: RX AssocResp from xx:xx:xx:xx:xx:xx (capab=0x1531 status=0 aid=1)
+2026-12-24T14:46:30.915286+08:00 host kernel: wlp1s0: AP has invalid WMM params (AIFSN=1 for ACI 0), will use 2
+2026-12-24T14:46:30.915335+08:00 host kernel: wlp1s0: AP has invalid WMM params (CWmin/max=0/3 for ACI 0), using defaults
+2026-12-24T14:46:30.927460+08:00 host kernel: wlp1s0: associated
