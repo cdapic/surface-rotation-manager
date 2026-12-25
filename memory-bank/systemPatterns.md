@@ -97,4 +97,4 @@ Sensor=live|stale:
 
 ## 路线 B（V0.4，预留）
 
-扩展自建 SensorProxy 认领（system bus `ClaimAccelerometer` + 监听 `AccelerometerOrientation`），通过 Mutter `DisplayConfig.ApplyMonitorsConfig` 的 `temporary` 方法自行设置方向。约束：不与 Mutter 同时旋转；用户 `orientation-lock=true` 时停止；不写 `monitors.xml`。前置验证：T-4（不影响 Mutter 认领）、T-5（temporary 不写盘）。
+扩展自建 SensorProxy 认领（system bus `ClaimAccelerometer` + 监听 `AccelerometerOrientation`），通过 Mutter `DisplayConfig.ApplyMonitorsConfig` 的 `temporary` 方法自行设置方向。约束：不与 Mutter 同时旋转；用户 `orientation-lock=true` 时停止；不写 `monitors.xml`。前置验证：T-4（不影响 Mutter 认领，已验证 §15）、T-5（temporary 不写盘，已验证 §14）。GNOME 51.2 实现要点：`GetCurrentState` 返 v2 `a(iiduba(ssss)a{sv})`，`ApplyMonitorsConfig` 只收旧布局 `a(iiduba(ssa{sv}))`（monitor=`(connector, mode_name, props)`，mode_name 从 `is-current=true` 取）。

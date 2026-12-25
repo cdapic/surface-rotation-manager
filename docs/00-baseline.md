@@ -466,8 +466,8 @@ function rotate_to(transform) {
 | H1 | 首个加速计采样在 resume 后延迟超过 25 秒，是认领超时的直接原因 | B 闸门根因定性 | **已验证（T-1，2026-12-24，见 §10）** |
 | H2 | 拔掉 Type Cover 后，原生 Mutter 自动旋转可完全恢复 | A 闸门的产品结论 | **已验证（T-0，2026-12-24，见 §9）** |
 | H3 | GNOME 自带 Auto Rotate 开关在 touch-mode 消失时确实不可见 | 交互设计依据 | **已验证（T-6，2026-12-24，见 §12）** |
-| H4 | 扩展自建 SensorProxy 认领不会破坏 Mutter 的认领 | 路线 B 前置条件 | 路线 B 实现后同查 Mutter `is_claimed` 效果 |
-| H5 | `ApplyMonitorsConfig` 的 `temporary` 方法不会写 `monitors.xml` | 路线 B 副作用控制 | 检查 `~/.config/monitors.xml` mtime |
+| H4 | 扩展自建 SensorProxy 认领不会破坏 Mutter 的认领 | 路线 B 前置条件 | **已验证（T-4，2026-12-25，见 §15）** |
+| H5 | `ApplyMonitorsConfig` 的 `temporary` 方法不会写 `monitors.xml` | 路线 B 副作用控制 | **已验证（T-5，2026-12-25，见 §14）** |
 
 ---
 
@@ -586,3 +586,28 @@ function rotate_to(transform) {
 | `'undefined'` 归因于「无认领 client」而非传感器故障 | 隔离 headless Shell（无指针设备 → `touch_mode=true`）运行期间同一 proxy 产出方向值（23:44:55 真实会话扩展快照 `sensor=live`）；该 Shell 退出（23:45:14）后回到 `'undefined'`；独立进程短暂 `ClaimAccelerometer` 后方向值恢复（23:46:5x），Release 后保留最后值 |
 | 结论 | A 闸门限制态重启代理后 Mutter 未自动认领（方向值 `'undefined'`，不构成新故障）；真实翻转 `orientation-lock` 可触发认领并恢复方向输出；`'undefined'` 不作为方向值展示（`healthModel.describeLayers` 过滤） |
 | 真机会话 UI 路径（重登后新代码） | 23:53:55 `RestartUnit` accepted（无密码），`MainPID 180561 → 185517`；结果行 `部分成功（S_DEGRADED_CLAIM → S_LIMITED_BY_POLICY）`、耗时 1212 ms、剩余 2/3；A 闸门态直接点击 `跳过` 且不消耗次数；期间无新增 `Failed to claim accelerometer`（总 count 4）；`AccelerometerOrientation='undefined'` 时菜单「方向数据」不再显示字面量 |
+
+---
+
+## 14. T-5 实验结果（2026-12-25，已验证）
+
+原始数据：`experiments/T-5/results.md`、`raw-t5.txt`、`t5-temporary-rotate.js`。
+
+- `~/.config/monitors.xml` 操作前不存在；`ApplyMonitorsConfig(serial=1, method=1 temporary, transform=1)` 后 `GetCurrentState` 立即报 transform=1，文件仍不存在；保持 2 s 仍不存在；再以 temporary 改回 transform=0 后恢复，文件始终未被创建（stat/sha256 全程 ENOENT）。**H5 成立**。
+- GNOME 51.2 API 实况：`GetCurrentState` 运行时 logical monitors 为 v2 `a(iiduba(ssss)a{sv})`，而 `ApplyMonitorsConfig` 只接受旧布局 `a(iiduba(ssa{sv}))`（monitor=`(connector, mode_name, props)`）；当前 mode_name 需从 `monitors` 段 `is-current=true` 项取得（本机 `eDP-1 → 1920x1280@60.000`）。直接传 v2 被 `InvalidArgs` 拒绝。
+- 待补：temporary 在注销/显示器变化后的自动清除、旋转后触摸坐标映射（V0.4 交互验收）。
+
+---
+
+## 15. T-4 实验结果（2026-12-25，已验证）
+
+原始数据：`experiments/T-4/results.md`、`raw-A..D.jsonl`、`client-A..D.log`、`t4-client.js`。
+
+| 阶段 | 条件 | 结果 |
+|---|---|---|
+| T-4.A | A 闸门（插盖）：`touch_mode=false`、`managed=false` | 独立 gjs sender `ClaimAccelerometer` 成功、持有 8 s 读到 `orientation=normal`、`ReleaseAccelerometer` 成功；`managed=false`、`transform=0`、`claim_fail_count=0` 不变 |
+| T-4.B | 正常会话（拔盖）：`touch_mode=true`、`managed=true` | 基线转动 11:04:22 `orientation normal→left-up→normal`、`transform 0→1→0`、`fail=0`（Mutter 原生旋转正常） |
+| T-4.D | 正常会话 + 我方并发认领（11:08:11–11:10:49 持有） | 11:09:56 我方客户端收到 `AccelerometerOrientation=left-up`，同时 `raw-D` 11:09:57 `orientation=left-up transform=1 managed=true`；11:10:07 回 `normal transform=0`；全程 `claim_fail_count=0`、`buffer/enable=1`；释放后 `managed=true`、`fail=0` |
+
+- **H4 成立**：独立 sender 并发认领不会破坏 Mutter 的认领与旋转；代理允许多 sender 并发认领，Mutter 仍随方向变化执行 `transform` 切换。
+- 限制：未直接读取代理内部 `clients[]`（debug 未开，行为证据判定）；单次转动/单个额外 sender；未覆盖多次 claim/release、锁屏/会话切换 release 生命周期与 B 闸门（`S_DEGRADED_CLAIM`）态下的扩展认领效果（建议 V0.4 实现前补 T-4.2）。

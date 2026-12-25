@@ -1,0 +1,9 @@
+{"event":"A-baseline","ts":"2026-12-25T10:59:34+08:00","touch_mode":false,"managed":false,"orientation":"normal","transform":0,"fail":0}
+{"event":"A-claim","ts":"2026-12-25T10:59:43+08:00","claim":"ok","label":"T4-A"}
+{"event":"A-release","ts":"2026-12-25T10:59:55+08:00","release":"ok","managed":false,"fail":0}
+{"event":"B-baseline-tilt","ts":"2026-12-25T11:04:22+08:00","touch_mode":true,"managed":true,"orientation":"left-up","transform":1,"fail":0,"note":"no extra client claim"}
+{"event":"B-baseline-restore","ts":"2026-12-25T11:04:26+08:00","orientation":"normal","transform":0}
+{"event":"D-claim","ts":"2026-12-25T11:08:11+08:00","claim":"ok","label":"T4-D"}
+{"event":"D-tilt","ts":"2026-12-25T11:09:56+08:00","client_event":"left-up","probe":"11:09:57 orientation=left-up transform=1 managed=true fail=0"}
+{"event":"D-restore","ts":"2026-12-25T11:10:07+08:00","client_event":"normal","probe":"orientation=normal transform=0"}
+{"event":"D-release","ts":"2026-12-25T11:10:49+08:00","release":"ok","after":{"managed":true,"orientation":"normal","transform":0,"fail":0}}

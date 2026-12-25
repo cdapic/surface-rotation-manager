@@ -280,9 +280,9 @@ UI 层      同一 indicator，追加菜单项
 ### 6.2 关键约束
 
 1. **不与 Mutter 抢**：路线 B 启用时，扩展自建认领。
-   代理允许多 sender 并发认领（已实测），但需实测 Mutter 的认领是否受影响（H4）。
+   代理允许多 sender 并发认领（已实测）；**T-4 已验证并发认领时 Mutter 仍正常认领并随方向旋转**（`docs/00-baseline.md` §15）。
 2. **temporary 而非 persistent**：`ApplyMonitorsConfig` 的 method 用临时模式，
-   不写 `monitors.xml`（需验证 H5）。
+   **T-5 已验证不写 `monitors.xml`**（`docs/00-baseline.md` §14）；GNOME 51.2 需按旧布局 `a(iiduba(ssa{sv}))` 重建 logical monitors。
 3. **与 `orientation-lock` 共存**：用户锁定时，路线 B 也必须停止旋转——
    锁定是用户意图的最终裁决。
 4. **保留原生路径**：Mutter 托管时（`panel_orientation_managed=true`，例如拔盖后），

@@ -76,4 +76,4 @@
 
 ## 待验证假设（见 `docs/00-baseline.md` §7）
 
-H1 首个采样延迟是认领超时根因（**已验证**，T-1，见 baseline §10；指 IIO buffer 样本）; H2 拔盖后原生自动旋转恢复（**已验证**，T-0，见 baseline §9）；H3 插盖时 Auto Rotate 开关消失（**已验证**，T-6，见 baseline §12）；H4 扩展自建认领不影响 Mutter；H5 `ApplyMonitorsConfig(temporary)` 不写 `monitors.xml`。
+H1 首个采样延迟是认领超时根因（**已验证**，T-1，见 baseline §10；指 IIO buffer 样本）; H2 拔盖后原生自动旋转恢复（**已验证**，T-0，见 baseline §9）；H3 插盖时 Auto Rotate 开关消失（**已验证**，T-6，见 baseline §12）；H4 扩展自建认领不影响 Mutter（**已验证**，T-4，见 baseline §15）；H5 `ApplyMonitorsConfig(temporary)` 不写 `monitors.xml`（**已验证**，T-5，见 baseline §14）。

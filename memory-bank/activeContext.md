@@ -3,10 +3,9 @@
 ## 新会话启动
 
 1. 读 `CLAUDE.md` 与 `memory-bank/progress.md`。
-2. 读 `docs/00-baseline.md` §9–§12（T-0/T-1/T-2/T-6 已验证结论）。
-3. V0.1 状态监控已实现；下一步是真机安装/重登现场验收或进入 V0.2（方向锁定切换 + 重新认领）。
-4. T-4 / T-5 是 V0.4 路线 B 前置。
-5. 无系统待清理改动；无采样进程；系统无 debug drop-in。
+2. 读 `docs/00-baseline.md` §9–§15（T-0/T-1/T-2/T-4/T-5/T-6 已验证结论）。
+3. V0.1–V0.3 已验收；UI 文案收敛与分层重排已完成；下一步是 V0.4 路线 B（前置 T-4/T-5 已验证）。
+4. 无系统待清理改动；无采样进程；系统无 debug drop-in。
 
 ## 当前阶段
 
@@ -16,23 +15,26 @@
 - 真机：23:44/23:48/23:53 三次真实重启均授权通过（无密码），`MainPID 101371→179076→180561→185517`，无新增 `Failed to claim accelerometer`（总 count 4 条历史）；真实会话菜单路径：A 闸门态点击 → `skipped`（不消耗次数），合成 `S_DEGRADED_CLAIM` 前态 → 真实重启 → `partial`（1212 ms、剩余 2/3）、菜单项显示「本会话剩余 2 次」。
 - 真机发现：A 闸门态重启后 `AccelerometerOrientation='undefined'`（Mutter 不自动认领；真实翻转 `orientation-lock` 可恢复 `normal`）；`describeLayers` 已过滤该哨兵（healthModel 46 项）。
 - `success` 路径、冷却/上限由单测覆盖（未复现真机 B 闸门挂起流程）。
-- UI 文案收敛已完成（2026-12-25）：短标签、短句引导、多行结果行（中文前/后态）。待同步扩展目录并重登生效；之后进入 V0.4 前置（T-4、T-5）。
+- UI 文案收敛与分层重排已完成（2026-12-25），用户重登确认观感舒适。
+- T-4/T-5（路线 B 前置）已验证（2026-12-25，baseline §14–§15）。
 
 ## 已完成台架实验
 
-**T-0、T-1、T-2、T-6 已完成（2026-12-24）**，结论见 `docs/00-baseline.md` §9–§12 与 `experiments/T-{0,1,2,6}/results.md`：
+**T-0、T-1、T-2、T-4、T-5、T-6 已完成**，结论见 `docs/00-baseline.md` §9–§15 与 `experiments/T-{0,1,2,4,5,6}/results.md`：
 - T-0：插盖时 `touch-mode=false / managed=false` 不旋转；拔盖后 `touch-mode=true / managed=true` 自动旋转恢复；拔盖状态睡眠唤醒 25 s 认领超时。
 - T-1：H1 成立。复现前提是挂起前加速度计已被释放（锁屏 → `buffer/enable=0`）；resume 后 IIO buffer ≥197 s 无样本，proxy 延迟回复 Claim → 25 s 超时（两条失败）。未先释放时 resume 后 +12/+16 ms 即出样本。
 - T-2：代理重启后 Mutter 自动重新 Claim（15:39:21.615），认领成功；proxy 因 IIO buffer 0.5 s 无数据回退 sysfs polling，数据恢复（`buffer/enable=0`），至 15:41:16 无新增超时。Q5 已答：会重新认领；V0.3 `restartSensorProxy` 保留。
 - T-6：H3 成立。插盖快速设置无「自动旋转」开关，拔盖有；开关可见性与 `PanelOrientationManaged` 同步。
+- T-4：H4 成立。A 闸门态（插盖、Mutter 未认领）独立 sender Claim/Release 成功、Mutter 状态不变；正常会话（拔盖、`managed=true`）并发认领期间转动平板，我方客户端收到 left-up 事件、Mutter 同步 `transform 0→1→0`、`claim_fail_count=0`、释放后正常。未直接读代理 `clients[]`；未测 B 闸门态扩展认领效果（建议 T-4.2 补验）。
+- T-5：H5 成立。`ApplyMonitorsConfig(method=temporary)` transform 1↔0 生效并还原（用户目视确认），`~/.config/monitors.xml` 全程不存在。GNOME 51.2 API：`GetCurrentState` 返 v2 `a(iiduba(ssss)a{sv})`，`ApplyMonitorsConfig` 只收旧布局 `a(iiduba(ssa{sv}))`。
 - 精确化：T-1 的「无样本」指 iio-sensor-proxy 的 IIO buffer，不是 sysfs `in_accel_*_raw`。
 
 ## 下一步动作
 
-1. 待用户重登确认 UI 分层重排后的真实观感：一级 = 状态图标+结论 + 一句动作引导 + 操作；诊断详情子菜单（图标+层名：值）；结果行多行。按反馈微调后，进入 V0.4 前置（T-4、T-5）。
-2. V0.4 前置：T-4（扩展自建 SensorProxy 认领不影响 Mutter）、T-5（`ApplyMonitorsConfig(temporary)` 不写 `monitors.xml`）。
-3. 可选补验：真机复现 B 闸门（锁屏 + 挂起/唤醒）以实测 F-2.9 `success` 路径（当前由单测覆盖）。
-4. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；`iio-sensor-proxy` PID 185517（23:53:55 启动）。
+1. V0.4 路线 B 实现（前置 T-4/T-5 已验证）：设计 `rotationController.js`/类似模块（独立 sender claim + `ApplyMonitorsConfig(temporary)` + orientation-lock 尊重 + disable/锁屏 release/还原），并同步 `docs/01`/`02`/`03`/`04`、`memory-bank`。
+2. 实现前建议补 T-4.2：B 闸门（`S_DEGRADED_CLAIM`）态下扩展认领是否能恢复方向输出（Mutter `is_claimed` 卡死分支）。
+3. 可选补验：真机复现 B 闸门（锁屏 + 挂起/唤醒）以实测 V0.3 F-2.9 `success` 路径（当前由单测覆盖）。
+4. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；KI-1 HID-BPF 已安装生效（`install-hid-bpf.sh --check` 可查）。当前 T-4 后为拔盖态（`touch_mode=true`/`managed=true`），用户可插回。
 5. KI-1 触控板 HID-BPF 修复已安装并生效（2026-12-25 00:48）：`udev-hid-bpf 2.2.0` + `scripts/install-hid-bpf.sh` 产物；当前设备 `0003:045E:09B5.003C` 的 614 字节报告描述符偏移 530/578/597/599 已清零（BPF 生效）。观察期：冷启动/重登/挂起/热插拔稳定性与手势；`sudo ./scripts/install-hid-bpf.sh --check` 复查，`--uninstall` 回滚。
 
 ## 收尾时系统状态（2026-12-24 15:58）

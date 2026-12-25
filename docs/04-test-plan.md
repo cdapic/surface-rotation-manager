@@ -124,7 +124,7 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 
 ---
 
-### T-4 路线 B 前置验证（坐实 H4）
+### T-4 路线 B 前置验证（坐实 H4）— 已验证（2026-12-25，结果见 `docs/00-baseline.md` §15 与 `experiments/T-4/results.md`）
 
 **目的**：确认扩展自建 SensorProxy 认领不会破坏 Mutter 的认领。
 
@@ -141,7 +141,9 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 
 ---
 
-### T-5 临时旋转是否写盘（坐实 H5）
+### T-5 临时旋转是否写盘（坐实 H5）— 已验证（2026-12-25，结果见 `docs/00-baseline.md` §14 与 `experiments/T-5/results.md`）
+
+**附加判据（实现时）**：GNOME 51.2 `GetCurrentState` 返回 v2 logical monitors 类型（`a(iiduba(ssss)a{sv})`），`ApplyMonitorsConfig` 只接受旧布局 `a(iiduba(ssa{sv}))`；monitor 的 `mode_name` 从 `monitors` 段 `is-current=true` 项取。临时旋转后需确认触摸坐标跟随（V0.4 交互验收）。
 
 **步骤**：
 

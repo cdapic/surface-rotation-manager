@@ -84,7 +84,7 @@ panel_orientation_managed = touch_mode && has_accelerometer && builtin_monitor
 架构设计        ✅ 已完成（02-architecture.md）
 状态机          ✅ 已完成（03-state-machine.md）
 测试计划        ✅ 已完成（04-test-plan.md）
-台架实验        ✅ T-0 / T-1 / T-2 / T-6 已完成（00-baseline.md §9–§12）；T-4 / T-5 留待 V0.4 前
+台架实验        ✅ T-0 / T-1 / T-2 / T-4 / T-5 / T-6 已完成（00-baseline.md §9–§12、§14–§15）；V0.4 前置条件具备
 编码            ✅ V0.1 验收通过；V0.2 验收通过（记录见 experiments/V0.2/results.md）
 ```
 

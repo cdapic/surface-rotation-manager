@@ -34,22 +34,24 @@
 - [x] V0.3 隔离 headless Shell 51.2 实测（同代码副本 + 临时探针）：扩展加载、菜单「重启传感器代理」就位、规则未安装时 `denied`（不发 D-Bus）、A 闸门限制态 `skipped`、诊断报告含受限规则行；见 `experiments/V0.3/results.md`
 - [x] V0.3 真机验收：管理员安装受限 Polkit 规则（`sudo ./scripts/install-privileged.sh`）→ 重登加载新扩展 → F-2.7/F-2.8/F-2.9/F-2.10 现场验收（含无规则拒绝路径与真实重启路径），记录 `experiments/V0.3/results.md`；真机发现 A 闸门态重启后方向值为 `'undefined'` 哨兵（Mutter 不自动认领，翻转锁可恢复），已修显示并写入 baseline §13
 - [x] UI 文案收敛（V0.3 验收后）：层值与状态改用短标签（`正常 / 更新中 / 已接管 / 允许 / 策略限制 / 认领失败` 等）；引导文案改为短句；结果行改为 `动作：状态（前态 → 后态）` + 原因 + 建议（多行，前/后态用中文标签，重复建议省略）；剩余次数 `（本会话剩 N 次）`/`（已达本会话上限）`；`S_*` 码与日志只在诊断报告；单测同步通过（healthModel 46 + recovery 226 + privileged 31）
-- [x] UI 分层重排（2026-12-25 用户反馈后）：一级菜单改为「状态图标+状态结论 → 一句动作引导（健康/无引导时隐藏）→ 操作」；四层指标与方向锁定收进「诊断详情」`PopupSubMenuMenuItem`，每层 `PopupImageMenuItem`（`describeLayerIcons`：图标只表状态类型，A 闸门用 `rotation-locked-symbolic` 不用故障图标）；引导压缩为动作句（如 `拔掉 Type Cover 即可恢复自动旋转。`）；隔离 Shell 实测菜单项/图标顺序与结果行正常；单测 healthModel 64 + recovery 226 + privileged 31 通过
-- [ ] V0.4：路线 B（依赖 T-4、T-5；F 系列全通过 + 插盖旋转）
+- [x] UI 分层重排（2026-12-25 用户反馈后）：一级菜单改为「状态图标+状态结论 → 一句动作引导（健康/无引导时隐藏）→ 操作」；四层指标与方向锁定收进「诊断详情」`PopupSubMenuMenuItem`，每层 `PopupImageMenuItem`（`describeLayerIcons`：图标只表状态类型，A 闸门用 `rotation-locked-symbolic` 不用故障图标）；引导压缩为动作句（如 `拔掉 Type Cover 即可恢复自动旋转。`）；隔离 Shell 实测菜单项/图标顺序与结果行正常；单测 healthModel 64 + recovery 226 + privileged 31 通过；用户确认观感舒适
+- [x] T-5 临时旋转是否写盘（H5 成立，2026-12-25）：`ApplyMonitorsConfig(serial, method=1 temporary, transform=1)` 生效并可还原（用户目视屏幕旋转）；`~/.config/monitors.xml` 全程不存在（未创建）。发现 GNOME 51.2 API 实况：`GetCurrentState` v2 `a(iiduba(ssss)a{sv})` vs `ApplyMonitorsConfig` 旧布局 `a(iiduba(ssa{sv}))`。见 `docs/00-baseline.md` §14、`experiments/T-5/results.md`
+- [x] T-4 路线 B 前置验证（H4 成立，2026-12-25）：A 闸门态独立 sender claim/release 成功且 `managed` 不变；正常会话（拔盖 `managed=true`）并发认领期间转动平板：客户端收 `left-up` 事件、Mutter 同步 `transform 0→1→0`、`claim_fail_count=0`、释放后正常。见 `docs/00-baseline.md` §15、`experiments/T-4/results.md`
+- [ ] V0.4：路线 B（前置 T-4/T-5 已完成；F 系列全通过 + 插盖旋转；实现前建议补 T-4.2：B 闸门态扩展认领是否恢复输出）
 
 ## 版本验收表
 
 | 版本 | 必须通过 | 状态 |
 |---|---|---|
-| 前置研究 | T-0、T-2 | T-0 / T-1 / T-2 / T-6 已完成；debug drop-in 已清理（`Environment=` 为空，无 `iio-sensor-proxy.service.d`） |
+| 前置研究 | T-0、T-2 | T-0 / T-1 / T-2 / T-4 / T-5 / T-6 全部已完成；debug drop-in 已清理（`Environment=` 为空，无 `iio-sensor-proxy.service.d`） |
 | V0.1 | F-1、F-3.1/F-3.2/F-3.4、F-4.1、F-5.1/F-5.5；方向锁定状态查看 | **验收通过**（真机 + 隔离 Shell 同代码；含 F-5.5 锁屏禁用/解锁重启、F-1.2 真机 stale、F-5.1 真机挂起/唤醒），详情 `experiments/V0.1/results.md` |
 | V0.2 | F-2.1–F-2.6、F-3.3/F-3.5、F-5.2；方向锁定切换 | **验收通过**（真机 V0.2 交互 + 单测；F-2.1 partial/F-2.2/F-2.5/F-2.6/F-3.5/F-4/F-5.2 真机通过，success/回滚/健康跳过由单测覆盖），详情 `experiments/V0.2/results.md` |
 | V0.3 | F-2.7–F-2.10、T-2 结论落地；方向锁定与重认领动作保持 | **验收通过**（真机阶段 1+2：23:44/23:48/23:53 真实重启，无密码无弹窗；UI 结果行 partial/skipped/剩余 2；无新增认领失败；`success` 路径与冷却/上限由单测覆盖），详情 `experiments/V0.3/results.md` |
-| V0.4 | T-4、T-5、F 系列 + 插盖旋转 | 未开始 |
+| V0.4 | T-4、T-5、F 系列 + 插盖旋转 | 未开始（前置 T-4/T-5 已验证） |
 
 ## 已知风险
 
 - 代理重启可能再次超时 → T-2 验证，不成立则降级/移除该动作。
-- 扩展自建认领干扰 Mutter → T-4 验证。
+- 扩展自建认领干扰 Mutter → T-4 已验证不成立（并发认领下 Mutter 仍正常旋转，§15）。
 - 恢复误改用户锁定状态 → 原值保留 + finally 回滚。
 - 外接显示器旋转语义未定义 → 兼容性测试补充。
