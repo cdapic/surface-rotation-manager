@@ -3,6 +3,7 @@ import {
     HealthState,
     StateIcon,
     computeHealth,
+    describeLayerIcons,
     describeLayers,
     isProblemState,
     stateLabel,
@@ -61,7 +62,7 @@ function snap({hw = 'present', sensor = 'live', mutter = 'managed', policy = 'al
     assertEqual(h.iconName, 'rotation-locked-symbolic', 'SM-3 icon');
     assertEqual(isProblemState(h.state), false, 'SM-3 isProblem');
     assert(h.suggestion.includes('Type Cover'), 'SM-3 suggestion mentions Type Cover');
-    assert(h.suggestion.includes('重新认领不会解除'), 'SM-3 suggestion notes reclaim ineffective');
+    assert(h.suggestion.includes('即可恢复'), 'SM-3 suggestion gives action');
 }
 
 // SM-4 传感器无输出
@@ -91,14 +92,14 @@ function snap({hw = 'present', sensor = 'live', mutter = 'managed', policy = 'al
 {
     const h = computeHealth(snap({sensor: 'stale'}));
     assertEqual(h.state, HealthState.OK, 'SM-13 state');
-    assert(describeLayers(snap({sensor: 'stale'})).sensor.includes('60 s 内未变化'), 'SM-13 sensor label');
+    assert(describeLayers(snap({sensor: 'stale'})).sensor.includes('60 s 未变化'), 'SM-13 sensor label');
 }
 
 // SM-14 blocked-by-lock + unmanaged 仍是 B 闸门
 {
     const h = computeHealth(snap({mutter: 'unmanaged', policy: 'blocked-by-lock', lock: true}));
     assertEqual(h.state, HealthState.DEGRADED_CLAIM, 'SM-14 state');
-    assert(h.suggestion.includes('保留当前方向锁定'), 'SM-14 suggestion preserves lock');
+    assert(h.suggestion.includes('保留方向锁定'), 'SM-14 suggestion preserves lock');
 }
 
 // SM-15 policy unknown
@@ -140,7 +141,51 @@ assertEqual(computeHealth(undefined).state, HealthState.DEGRADED_UNKNOWN, 'no sn
 {
     const layers = describeLayers(snap({lock: null, policy: 'unknown'}));
     assertEqual(layers.lock, '未知', 'lock unknown label');
-    assertEqual(stateLabel(HealthState.LIMITED_BY_POLICY), '策略限制（非故障）', 'state label');
+    assertEqual(stateLabel(HealthState.LIMITED_BY_POLICY), '策略限制', 'state label');
+}
+
+// proxy 无认领客户端的哨兵值 'undefined' 不当作方向值展示
+{
+    const live = describeLayers(snap({sensor: 'live', value: 'undefined'})).sensor;
+    assert(live.includes('更新中'), 'sentinel live text');
+    assert(!live.includes('undefined'), 'sentinel literal hidden');
+    const stale = describeLayers(snap({sensor: 'stale', value: 'undefined'})).sensor;
+    assert(stale.includes('60 s 未变化'), 'sentinel stale text');
+    assert(!stale.includes('undefined'), 'sentinel literal hidden when stale');
+    assert(describeLayers(snap({sensor: 'live', value: 'normal'})).sensor.includes('（normal）'), 'real value still shown');
+}
+
+// 引导只留一句动作；健康态无引导
+{
+    assertEqual(computeHealth(snap()).suggestion, '', 'OK no guidance');
+    assertEqual(computeHealth(snap({sensor: 'stale'})).suggestion, '', 'OK stale no guidance');
+    assert(computeHealth(snap({lock: true, policy: 'blocked-by-lock'})).suggestion.includes('开启「自动旋转」'), 'locked OK action guidance');
+    assert(computeHealth(snap({mutter: 'unmanaged', policy: 'allowed'})).suggestion.startsWith('点「重新认领加速度计」'), 'DEGRADED_CLAIM action guidance');
+    assert(computeHealth(snap({sensor: 'silent'})).suggestion.includes('重启传感器代理'), 'BROKEN_SENSOR action guidance');
+}
+
+// 层图标只表状态类型（正常/受限/警告/错误/未知）；A 闸门不用故障图标
+{
+    const limited = describeLayerIcons(snap({mutter: 'unmanaged', policy: 'blocked-by-touch-mode', touchMode: false}));
+    assertEqual(limited.hardware, 'object-select-symbolic', 'layer icon hardware ok');
+    assertEqual(limited.sensor, 'object-select-symbolic', 'layer icon sensor ok');
+    assertEqual(limited.mutter, 'rotation-locked-symbolic', 'layer icon mutter limited');
+    assertEqual(limited.policy, 'rotation-locked-symbolic', 'layer icon policy limited');
+    assertEqual(limited.lock, 'object-select-symbolic', 'layer icon lock off');
+
+    const claim = describeLayerIcons(snap({mutter: 'unmanaged', policy: 'allowed'}));
+    assertEqual(claim.mutter, 'dialog-warning-symbolic', 'layer icon mutter claim fail');
+
+    const broken = describeLayerIcons(snap({hw: 'absent', sensor: 'silent', mutter: 'unknown', policy: 'unknown', lock: null}));
+    assertEqual(broken.hardware, 'computer-fail-symbolic', 'layer icon no hardware');
+    assertEqual(broken.sensor, 'dialog-error-symbolic', 'layer icon sensor silent');
+    assertEqual(broken.mutter, 'preferences-system-symbolic', 'layer icon mutter unknown');
+    assertEqual(broken.policy, 'preferences-system-symbolic', 'layer icon policy unknown');
+    assertEqual(broken.lock, 'preferences-system-symbolic', 'layer icon lock unknown');
+
+    const locked = describeLayerIcons(snap({lock: true, policy: 'blocked-by-lock'}));
+    assertEqual(locked.lock, 'rotation-locked-symbolic', 'layer icon lock on');
+    assertEqual(locked.policy, 'rotation-locked-symbolic', 'layer icon policy locked');
 }
 
 if (failures === 0) {

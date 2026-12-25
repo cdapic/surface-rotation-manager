@@ -9,6 +9,7 @@ import {MutterProbe} from './lib/probes/mutterProbe.js';
 import {PolicyProbe} from './lib/probes/policyProbe.js';
 import {DiagnosticsCollector} from './lib/diagnostics.js';
 import {RecoveryController} from './lib/recovery.js';
+import {PrivilegedActions} from './lib/privileged.js';
 import {Indicator} from './lib/indicator.js';
 
 const FALLBACK_INTERVAL_S = 60;
@@ -43,10 +44,12 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._diagnostics = new DiagnosticsCollector({
             getPointerDevices: () => this._getPointerDevices(),
         });
+        this._privileged = new PrivilegedActions({log: msg => console.log(msg)});
         this._recovery = new RecoveryController({
             settings: this._settings,
             probe: () => this._probeSnapshot(),
             getSnapshot: () => this._snapshot,
+            privileged: this._privileged,
             log: msg => console.log(msg),
         });
         this._indicator = new Indicator({
@@ -54,13 +57,14 @@ export default class SurfaceRotationManagerExtension extends Extension {
             onCopyDiagnostics: () => this._copyDiagnostics(),
             onSetAutoRotate: enabled => this._runAction(() => this._recovery?.setAutoRotate(enabled)),
             onReclaimAccelerometer: () => this._runAction(() => this._recovery?.reclaimAccelerometer()),
+            onRestartSensorProxy: () => this._runAction(() => this._recovery?.restartSensorProxy()),
         });
 
         this._sensorProbe.enable();
         this._mutterProbe.enable();
         this._policyProbe.enable();
         this._indicator.enable();
-        this._indicator.updateReclaimRemaining(this._recovery.getRemainingCount('reclaimAccelerometer'));
+        this._updateRemaining();
         this._sleepSignalId = this._subscribeSleep();
         this._timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, FALLBACK_INTERVAL_S, () => {
             this._refresh('fallback');
@@ -93,6 +97,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._mutterProbe?.destroy();
         this._policyProbe?.destroy();
         this._indicator?.disable();
+        this._privileged = null;
         this._recovery = null;
         this._sensorProbe = null;
         this._mutterProbe = null;
@@ -201,7 +206,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._snapshot = snapshot;
         const health = computeHealth(snapshot);
         this._indicator.refresh(snapshot, health);
-        this._indicator.updateReclaimRemaining(this._recovery?.getRemainingCount('reclaimAccelerometer') ?? 3);
+        this._updateRemaining();
         if (health.state !== this._lastHealthState) {
             const summary = [
                 `hardware=${snapshot.hardware?.state ?? 'unknown'}`,
@@ -215,6 +220,13 @@ export default class SurfaceRotationManagerExtension extends Extension {
         }
     }
 
+    _updateRemaining() {
+        if (!this._indicator || !this._recovery)
+            return;
+        this._indicator.updateRemaining('reclaimAccelerometer', this._recovery.getRemainingCount('reclaimAccelerometer'));
+        this._indicator.updateRemaining('restartSensorProxy', this._recovery.getRemainingCount('restartSensorProxy'));
+    }
+
     async _runAction(run) {
         if (this._destroyed || !run)
             return;
@@ -224,7 +236,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
                 return;
             if (result.after)
                 this._applySnapshot(result.after, 'recovery');
-            this._indicator.updateReclaimRemaining(this._recovery?.getRemainingCount('reclaimAccelerometer') ?? 3);
+            this._updateRemaining();
             this._indicator.showActionResult(result);
         } catch (e) {
             console.error(`[surface-rotation-manager] action failed: ${e.message}`);

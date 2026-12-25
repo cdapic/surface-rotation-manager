@@ -36,11 +36,16 @@ if ! gjs -m tests/healthModel.test.js; then
 fi
 
 if ! gjs -m tests/recovery.test.js; then
-  echo "FAIL tests/recovery.test.js" >&2
-  fail=1
+    echo "FAIL tests/recovery.test.js" >&2
+    fail=1
+fi
+
+if ! gjs -m tests/privileged.test.js; then
+    echo "FAIL tests/privileged.test.js" >&2
+    fail=1
 fi
 
 if [ "$fail" -eq 0 ]; then
-  echo "OK: metadata.json + JS 语法 + shell 语法 + 健康模型/恢复逻辑测试通过"
+    echo "OK: metadata.json + JS 语法 + shell 语法 + 健康模型/恢复/提权逻辑测试通过"
 fi
 exit "$fail"
