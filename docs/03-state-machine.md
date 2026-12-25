@@ -209,23 +209,35 @@ S_DEGRADED_UNKNOWN       探测不完整或失败
 入口：restartSensorProxy()
   │
   ├─ PRECHECK
-  │    ├─ 检查冷却窗口与次数上限
-  │    └─ 检查代理是否真的异常（若代理健康 → skipped）
+  │    ├─ 扩展启用且提权通道可用（否则 skipped）
+  │    ├─ 无其他恢复动作执行中（busy → skipped）
+  │    ├─ 已有 before 快照（无 → skipped）
+  │    ├─ 整体状态 ∈ {DEGRADED_CLAIM, BROKEN_SENSOR, DEGRADED_UNKNOWN}
+  │    │     否则 skipped：OK=健康；LIMITED_BY_POLICY=A 闸门非代理故障；BROKEN_HARDWARE=无硬件
+  │    └─ 次数上限（3/3）与冷却（同动作 60 s、全局 10 s）→ skipped
   │
   ├─ RUNNING
-  │    ├─ 记录 before 快照
-  │    └─ pkexec systemctl restart iio-sensor-proxy
-  │         （命令与参数写死，无用户输入）
-  │
-  ├─ 结果判定
-  │    ├─ 非零退出 → failure（可能：用户取消授权 / polkit 拒绝 / unit 不存在）
-  │    ├─ 代理消失又出现 → 继续 VERIFY
-  │    └─ 代理未变化 → failure
+  │    ├─ 记录 before 快照；计数 +1（仅内存）
+  │    ├─ 先在 system bus 上监视 net.hadess.SensorProxy（代理总线名）
+  │    ├─ privileged.restartSensorProxy()
+  │    │      → 预检规则文件不存在 → 不发 D-Bus，直接 denied（不弹认证框）
+  │    │      → systemd D-Bus RestartUnit('iio-sensor-proxy.service', 'replace')
+  │    │      → 未授权 / 超时 / 无单元 → failure（取消监视；不向上抛异常）
+  │    └─ 等待监视结果（最长 12 s）：
+  │          · 初始在位（Hardware=present/absent）：消失后再次出现 → 重启确认
+  │          · 初始不在位（Hardware=unknown）：出现 → 重启确认
+  │          · 超时未确认 → failure「已请求重启，但传感器代理未在 12 s 内重新出现」
   │
   ├─ VERIFY
-  │    └─ 重新探测四层
+  │    └─ 有界轮询：每 500 ms 重新探测一次，最多 10 次，
+  │       直到整体状态为 OK 或 LIMITED_BY_POLICY（稳定态）或次数用尽
+  │       （Mutter 重新认领与代理出数通常需要 1–2 s）
+  │       判定：
+  │         S_OK                → success
+  │         S_LIMITED_BY_POLICY → partial（重启生效但 A 闸门仍限制）
+  │         其他 / 探测失败     → failure
   │
-  └─ REPORT
+  └─ REPORT（统一结果结构；记录动作时间与计数，受全局 busy 保护）
 ```
 
 ### 4.1 代理重启后的重新认领问题（Q5，已验证）
@@ -349,3 +361,12 @@ onHealthChanged(old, next) {
 | SM-16 | Hardware=present, Sensor=live, Mutter=managed, Policy=blocked-by-touch-mode | `S_OK`（Mutter 已托管即健康，策略不阻断已生效的托管） |
 | SM-17 | 恢复动作执行中切换方向锁定 | `skipped`（busy） |
 | SM-18 | 方向锁定切换连续执行 4 次以上 | 每次 `success`（不计入恢复次数/冷却） |
+| SM-19 | `S_OK` 下点「重启传感器代理」 | `skipped`（健康），不发起提权调用 |
+| SM-20 | `S_LIMITED_BY_POLICY` 下点「重启传感器代理」 | `skipped`（A 闸门非代理故障） |
+| SM-21 | `S_BROKEN_HARDWARE` 下点「重启传感器代理」 | `skipped`（无加速度计） |
+| SM-22 | `S_DEGRADED_CLAIM` 重启代理成功且 Mutter 重新接管 | `success`，`after` 为 `S_OK` |
+| SM-23 | 重启代理成功但 A 闸门仍限制 | `partial`（提示拔 Type Cover） |
+| SM-24 | 重启代理后仍为 `S_DEGRADED_CLAIM` | `failure`，有界轮询 ≤10 次后停止 |
+| SM-25 | 规则未安装 / Polkit 拒绝 | `failure`，`nextSuggestion` 指向 `install-privileged.sh`；不静默 |
+| SM-26 | 重启请求被接受但代理 12 s 内未重新出现 | `failure` |
+| SM-27 | 重启代理与重认领共享全局冷却与 busy | 触发时 `skipped` |

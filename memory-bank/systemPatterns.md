@@ -22,7 +22,7 @@ UI 层       GNOME Shell 扩展（indicator.js）
 | `probes/mutterProbe.js` | Mutter 托管状态（`global.backend.get_monitor_manager()`） | 只读 |
 | `probes/policyProbe.js` | `orientation-lock` + `touch-mode` | 只读 |
 | `recovery.js` | 恢复动作：原值保留、次数/冷却、结构化结果 | 失败必须回滚 |
-| `privileged.js` | 唯一提权出口 | 仅 `restartSensorProxy()`，命令参数写死 |
+| `privileged.js` | 唯一提权出口：systemd D-Bus `RestartUnit('iio-sensor-proxy.service','replace')` | 单元/方法/参数写死；授权由 `/etc/polkit-1/rules.d/50-surface-rotation-manager.rules` 限定（仅本地活动会话用户对该 unit 的 `restart`） |
 | `diagnostics.js` | 四层状态 + 版本 + 关键日志 → 纯文本 | 自包含，可粘贴 |
 
 ## 四层健康模型
@@ -50,6 +50,8 @@ Sensor=live|stale:
 
 - `Sensor=stale`（60 s 未变化）不构成故障；`blocked-by-lock` 是用户意图，不作 A 闸门限制处理。
 - 6 个整体状态各自对应 1 个 Adwaita symbolic 图标（见 `docs/01-requirements.md` §6.1）。
+- 菜单两层：一级只留状态结论（`PopupImageMenuItem`，图标同顶栏）+ 一句动作引导（`PopupMenuItem`，空则隐藏）+ 操作；四层与方向锁定收进 `PopupSubMenuMenuItem('诊断详情')`，每层 `PopupImageMenuItem`，不可交互。
+- 层图标只表状态类型（正常/受限/警示/错误/未知），文字给层名与值；A 闸门相关层用 `rotation-locked-symbolic`，不得用故障图标；结果行用中文 `stateLabel` 展示前/后态。
 
 ## 探测策略
 
@@ -64,7 +66,7 @@ Sensor=live|stale:
 |---|---|---|---|
 | `toggleAutoRotate` | 写 `orientation-lock`（直接用户设置，不受次数/冷却限制；busy 时 skipped） | 无 | V0.2 |
 | `reclaimAccelerometer` | 读 OLD → 写 `!OLD` → 等 ≥300 ms → 写回 OLD → 等 ≥300 ms → 重探测验证（`S_OK` success / `S_LIMITED_BY_POLICY` partial / 其它 failure） | 无 | V0.2 |
-| `restartSensorProxy` | `pkexec systemctl restart iio-sensor-proxy`（参数固定） | 提权 | V0.3（T-2 已验证有效，保留） |
+| `restartSensorProxy` | 前置仅限 `{S_DEGRADED_CLAIM, S_BROKEN_SENSOR, S_DEGRADED_UNKNOWN}`；受限 Polkit 规则 + systemd D-Bus `RestartUnit`；监视 `net.hadess.SensorProxy` 消失→出现（≤12 s）；有界稳定轮询 500 ms×10；`S_OK`→success / `S_LIMITED_BY_POLICY`→partial / 其他→failure | 受限 Polkit（规则一次性安装需 root） | V0.3（T-2 已验证有效，保留） |
 
 结果结构：
 
@@ -72,7 +74,7 @@ Sensor=live|stale:
 { action, status: 'success'|'partial'|'failure'|'skipped', detail, before, after, nextSuggestion }
 ```
 
-限制：恢复动作（`reclaimAccelerometer`、V0.3 `restartSensorProxy`）每动作每会话上限 3 次；同一动作冷却 60 s；全局冷却 10 s；仅内存计数；禁止自动恢复。方向锁定切换不受此限制。
+限制：恢复动作（`reclaimAccelerometer`、`restartSensorProxy`）每动作每会话上限 3 次；同一动作冷却 60 s；全局冷却 10 s；仅内存计数；禁止自动恢复。方向锁定切换不受此限制。
 
 ## 状态机不变量
 
@@ -91,6 +93,7 @@ Sensor=live|stale:
 - D5：代理重启仅用户显式触发。
 - D6：本期不引入 Argos。
 - D7：诊断报告用纯文本。
+- Q3：代理重启走受限 Polkit 规则（仅 `iio-sensor-proxy.service` 的 `restart`）+ systemd D-Bus `RestartUnit`；不引入 `pkexec`，不新增 systemd unit，不弹密码框。
 
 ## 路线 B（V0.4，预留）
 

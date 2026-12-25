@@ -570,3 +570,19 @@ function rotate_to(transform) {
 - **H3 成立**：开关可见性与 `PanelOrientationManaged` 同步（false → 无，true → 有）；插盖时开关从快速设置完全消失。
 - 用户观察：「插盖无，拔盖有」。
 - 期间触控板再次失灵（KI-1 第二次出现，已记录于 `docs/05-known-issues.md`）；本次无 `usbhid` 报错。
+
+---
+
+## 13. V0.3 提权通道与重启取证（2026-12-24，已验证）
+
+| 事实 | 证据 |
+|---|---|
+| 受限 Polkit 规则已安装并生效 | `/etc/polkit-1/rules.d/50-surface-rotation-manager.rules`（root:root 0644，528 B，仅 `iio-sensor-proxy.service` + `restart` + `subject.local/active`）；安装后 `polkit.service` journal 无报错/无重启 |
+| 扩展 `RestartUnit` 授权通过（无密码、无弹窗） | 23:44:54 `[surface-rotation-manager] privileged restartSensorProxy accepted`；systemd journal：`Stopping → Deactivated → Stopped → Starting → Started`；`MainPID 101371 → 179076`，`ActiveEnterTimestamp` 23:44:54 |
+| 独立调用同样通过 | 23:48:04 直接调用 `privileged.js`（不经扩展）：`ok accepted`，`MainPID 179076 → 180561` |
+| 扩展侧重启确认与判定 | 23:44:54.373 accepted → 23:44:54.378 状态 `S_LIMITED_BY_POLICY → S_DEGRADED_UNKNOWN`（代理下线窗口）→ 23:44:55.393 回到 `S_LIMITED_BY_POLICY`；结果 `partial`、耗时 1042 ms、剩余次数 3→2 |
+| A 闸门态（`touch_mode=false`，插盖）重启后无认领客户端 | `AccelerometerOrientation='undefined'`（proxy 无数据哨兵，`strings /usr/libexec/iio-sensor-proxy` 含 `undefined`）；真实会话 Mutter 未重新 Claim，journal 无新增 `Failed to claim accelerometer`（count 保持 4 条历史） |
+| 真实翻转 `orientation-lock` 可恢复方向输出 | 23:50:48 `orientation-lock` true（1 s）→ false（真实用户 GSettings）；23:50:49 起 `AccelerometerOrientation='normal'` 持续 ≥6 s，无新增 `Failed to claim accelerometer`（V0.2 重新认领动作在该态可恢复） |
+| `'undefined'` 归因于「无认领 client」而非传感器故障 | 隔离 headless Shell（无指针设备 → `touch_mode=true`）运行期间同一 proxy 产出方向值（23:44:55 真实会话扩展快照 `sensor=live`）；该 Shell 退出（23:45:14）后回到 `'undefined'`；独立进程短暂 `ClaimAccelerometer` 后方向值恢复（23:46:5x），Release 后保留最后值 |
+| 结论 | A 闸门限制态重启代理后 Mutter 未自动认领（方向值 `'undefined'`，不构成新故障）；真实翻转 `orientation-lock` 可触发认领并恢复方向输出；`'undefined'` 不作为方向值展示（`healthModel.describeLayers` 过滤） |
+| 真机会话 UI 路径（重登后新代码） | 23:53:55 `RestartUnit` accepted（无密码），`MainPID 180561 → 185517`；结果行 `部分成功（S_DEGRADED_CLAIM → S_LIMITED_BY_POLICY）`、耗时 1212 ms、剩余 2/3；A 闸门态直接点击 `跳过` 且不消耗次数；期间无新增 `Failed to claim accelerometer`（总 count 4）；`AccelerometerOrientation='undefined'` 时菜单「方向数据」不再显示字面量 |

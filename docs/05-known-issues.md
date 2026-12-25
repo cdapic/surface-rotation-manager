@@ -59,6 +59,29 @@ input: Microsoft Surface Keyboard Mouse ... /1-7:1.3/0003:045E:09B5.000F/input/i
 - 待查：是热插拔后触控板输入事件未生效（输入层/合成器），还是设备在枚举后仍不可用；与 T-0.6 睡眠唤醒是否同一根因未确认。
 - 影响：触发条件不限于睡眠唤醒；重复插拔也可能出现。临时规避仍为重插 Type Cover。
 
+### 第三次出现与排查（2026-12-25 00:00）
+
+- 场景：23:23:56 内核 `hid-multitouch 0003:045E:09B5.0030: usb_submit_urb(ctrl) failed: -1` / `usbhid 1-7:1.3: suspend error -5`（挂起恢复）；随后 23:24 与 23:53 两次登录会话，用户报告触控板失效、键盘正常；**重插 Type Cover 两次未恢复**（23:57:53 设备号 15、00:00:23 设备号 16 均为完整重新枚举）。
+- 当前只读排查（00:02–00:06）：
+  - 内核：`0003:045E:09B5.0038` 绑定 `hid-multitouch`；`input110`（Mouse，`event7`）与 `input111`（Touchpad，`event8`）均已创建；`in_accel` 无关。
+  - udev：`event8` 存在（root:input 0660），`ID_INPUT_TOUCHPAD=1`、`ID_INPUT_TOUCHPAD_INTEGRATION=internal`、`ID_INPUT_WIDTH_MM=94`、`ID_INPUT_HEIGHT_MM=52`。
+  - GNOME Shell：`osk-gate-observer` 记录 `device-added name=Microsoft Surface Keyboard Touchpad type=5 node=/dev/input/event8`、`Mouse type=0`（00:00:24）；`surface-rotation-manager` 正常探测（`touch_mode=false`）；`libinput` 仅 00:00:24 两条短暂 lag 警告，无设备拒绝日志。
+  - 设置：`org.gnome.desktop.peripherals.touchpad send-events='enabled'`，`disable-while-typing=true`，其余默认。
+  - 供电：USB 设备 `1-7` `runtime_status=active`，HID/input `runtime_status=unsupported`。
+- 已排除：接线/枚举失败、驱动未绑定、udev 未识别、seat 未添加设备、触控板被 GSettings 禁用。
+- **用户实测 `sudo evtest /dev/input/event8`**：滑动/轻点触控板完全没有事件——事件未从 HID 层发出，问题在设备/驱动侧，不在 libinput 或 GNOME Shell。
+- **根因定位（与上游 linux-surface#2382 一致）**：`hid-multitouch` 在 input open/close（登录/锁屏/会话切换）与 suspend 时，经 USB ep0 发送 `SET_REPORT(Feature)`（Report 7 Latency Mode、8 Input Mode、16 Surface/Button Switch）。该 Type Cover (`045e:09b5`) 固件偶发不完成控制传输，ep0 卡住后触控板停止上报；suspend 路径即表现为 `usb_submit_urb(ctrl) failed: -1` + `usbhid 1-7:1.3: suspend error -5`（10 s 超时）。重插/重新登录会再次触发 `mt_set_modes()`，可能立即再次卡住。
+- 上游参考：<https://github.com/linux-surface/linux-surface/issues/2382>（同机型同期、同日志行；`hidraw3` 0 字节、evdev 0 字节）。
+- **恢复手段**：`sudo usbreset 045e:09b5`（系统自带 `/usr/sbin/usbreset`）本机实测可恢复指针，但**手势失效**（上游亦记录 reset-resume 会再次走模式切换）；随后 `hid-multitouch` 驱动 rebind（`echo 0003:045E:09B5.0038 > /sys/bus/hid/drivers/hid-multitouch/unbind` → `bind`）恢复触控板与手势。两次操作均未产生新的内核报错（复位窗口另有 `usb_submit_urb(ctrl) failed: -1` 属预期）。
+- **采用的长期规避（已安装，观察中）**：`scripts/install-hid-bpf.sh` + `scripts/hid-bpf/0090-Surface-TypeCover-Touchpad.bpf.c`（BPF 程序源自 NNBR1 / linux-surface#2382，针对 `045e:09b5`；本机触摸板报告描述符 614 字节，偏移 530/578/597/599 = `0x60/0x52/0x57/0x58` 已校验一致）。脚本安装 Fedora 仓库的 `udev-hid-bpf-2.2.0.20251121-5.fc45`、`clang`、`bpftool`、`libbpf-devel`，编译并安装官方 `udev-hid-bpf install` 产物后触发附加；`--check`（含描述符状态与 root 提示）/ `--uninstall` 可用。
+- **安装结果（2026-12-25 00:48–00:50）**：
+  - 程序 `/etc/udev-hid-bpf/0090-Surface-TypeCover-Touchpad.bpf.o`（933,912 B，root 0644）；规则 `/etc/udev/rules.d/99-hid-bpf-0090-Surface-TypeCover-Touchpad.rules`（匹配 modalias `hid:b0003g0004v0000045Ep000009B5`，仅触摸板接口 group 0004；键盘/消费控制/系统控制接口为 g0001，不受影响）。
+  - 安装后触发 rebind（00:48:21–22 观察者记录设备 removed/added）；00:48:53 重插后设备 `0003:045E:09B5.003C`（设备号 17）。其 sysfs `report_descriptor` 614 字节在偏移 530/578/597/599 已为 `0x00`（安装前 `.0038` 为 `0x60/0x52/0x57/0x58`），表明 BPF `hid_rdesc_fixup` 已生效。
+  - 输入节点 `input122/123`、`event7/8` 重建，GNOME seat 重新加入 Mouse(type=0)+Touchpad(type=5)；kernel 无新增错误，`usb_submit_urb(ctrl) failed` 未再出现。
+  - `/sys/fs/bpf/hid/` 需 root 查看（`sudo ./scripts/install-hid-bpf.sh --check`）；`install-hid-bpf.sh --check` 已加入描述符状态显示。
+- 其他候选（未选）：DKMS 打补丁的 `hid-multitouch`（可同时覆盖 attach 时的 probe 模式切换，但需自行维护内核模块）；systemd-sleep hook（只覆盖 suspend 路径）。
+- 待观察：触摸板+手势长期稳定性、冷启动、注销重登、挂起/唤醒无 10 s stall；注意上游 Symptom B——登录内热插拔时首次 `mt_probe()` 早于 udev BPF 附加，仍可能偶发一次死键/自动重枚举（若频繁出现则改 DKMS 模块方案）。
+
 ### 后续方向（不在 V0.x 范围）
 
 - 确认是否每次插盖唤醒必现，或与 USB 枚举状态/热插拔次数相关。

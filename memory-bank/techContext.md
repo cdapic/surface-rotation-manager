@@ -27,6 +27,7 @@
 | 方向锁定 | GSettings `org.gnome.settings-daemon.peripherals.touchscreen` `orientation-lock` |
 | 睡眠事件 | system bus `org.freedesktop.login1` 信号 `PrepareForSleep(b start)`（GNOME 51 session bus `org.gnome.SessionManager` 无此信号） |
 | 日志 | `journalctl -b`：`Failed to claim accelerometer`（25 s 超时）/ `Failed to release accelerometer` |
+| 代理重启（唯一提权动作） | system bus `org.freedesktop.systemd1.Manager.RestartUnit('iio-sensor-proxy.service','replace')`；授权来自 `/etc/polkit-1/rules.d/50-surface-rotation-manager.rules`（`manage-units` + `unit` + `verb=restart` + `subject.local/active`） |
 
 ## GNOME 51 / GJS 坑
 
@@ -40,6 +41,7 @@
 - 锁屏会让 Mutter 释放加速度计（T-1 trial3：锁屏 15:29:18 → `ReleaseAccelerometer` 15:29:20.465，`buffer/enable` 1→0）；电源菜单挂起若未先释放，`buffer/enable` 保持 1 跨睡眠。挂起前是否释放决定 resume 后是否超时。
 - resume 后 `iio-sensor-proxy` 的 IIO buffer 可能长时间无样本（T-1 ≥197 s），同时 sysfs `in_accel_*_raw` 每次读取仍在变化；H1 的「首个采样」指 buffer 样本。
 - 代理重启（T-2）：Mutter 会自动重新 Claim；新 proxy 若 0.5 s 内 buffer 无数据会回退 `IIO poll accelerometer`（sysfs polling），数据恢复但 `buffer/enable=0`。不能用 `buffer/enable` 作为认领/健康判据。
+- A 闸门态（`touch_mode=false`，插盖）下 Mutter 不会自动认领加速度计：重启 proxy 后 `AccelerometerOrientation='undefined'`（proxy 无数据哨兵字符串）；真实翻转 `orientation-lock`（V0.2 重新认领）后方向值恢复 `normal`；`healthModel.describeLayers` 过滤该字面量不展示。
 - Mutter 托管判定还要求 `builtin_monitor`；外接显示器场景需单独验证旋转语义。
 
 ## 权限模型
@@ -49,13 +51,15 @@
 | 读 GSettings / D-Bus / sysfs / journal | 否 | 用户态 |
 | 写 `orientation-lock` | 否 | GSettings |
 | 自建 SensorProxy 认领（路线 B） | 否 | polkit `allow_active=yes` |
-| 重启 `iio-sensor-proxy` | 是 | V0.2/0.3：`pkexec` 固定命令；目标态：专用 systemd unit + 限定 polkit 规则 |
+| 重启 `iio-sensor-proxy` | 否（规则一次性安装需 root） | 限定 polkit 规则文件 + systemd D-Bus `RestartUnit`；无 `pkexec` |
 
 ## 开发脚本
 
 - `scripts/collect-state.sh`：单次采集四层相关原始状态（时间/版本/Mutter 托管/代理属性/orientation-lock/IIO 原始值/指针设备/认领失败日志）。
 - `scripts/probe-state.py`：输出单次状态 JSON，或 `--watch --interval 1 --out <jsonl>` 连续记录（T 系列取证）。
-- `scripts/check.sh`：`metadata.json` 校验 + 所有 `.js` 的 ESM 语法检查 + `bash -n` 全部 shell 脚本 + `gjs -m tests/healthModel.test.js`。
+- `scripts/check.sh`：`metadata.json` 校验 + 所有 `.js` 的 ESM 语法检查 + `bash -n` 全部 shell 脚本 + `gjs -m tests/{healthModel,recovery,privileged}.test.js`。
+- `scripts/install-privileged.sh`：安装/卸载/检查受限 Polkit 规则（安装与卸载需 sudo）。
+- `scripts/install-hid-bpf.sh` + `scripts/hid-bpf/0090-Surface-TypeCover-Touchpad.bpf.c`：KI-1 HID-BPF 修复的安装/检查/卸载（安装需 sudo + dnf 依赖 `udev-hid-bpf clang bpftool libbpf-devel`）。
 
 ## 源码锚点
 

@@ -182,18 +182,20 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 | F-2.4 | 幂等 | 连续执行两次 → 第二次返回 `skipped`（状态已健康） |
 | F-2.5 | 冷却 | 60 s 内重复点击 → `skipped` |
 | F-2.6 | 次数上限 | 第 4 次 → `skipped` 且提示上限 |
-| F-2.7 | 代理重启授权 | 无 polkit agent → 明确失败；不静默 |
-| F-2.8 | 恢复后验证 | 执行后自动刷新，菜单显示 before/after |
+| F-2.7 | 代理重启授权 | 受限 Polkit：规则未安装 → 本地预检直接 `failure`（不发 D-Bus、不弹认证框、含安装脚本指引）；已安装但会话非 active → `failure`；已安装且 active → 无密码弹窗成功重启 |
+| F-2.8 | 恢复后验证 | 执行后自动刷新并展示 before/after；重启路径按有界轮询判定最终状态 |
+| F-2.9 | 代理重启路径 | `DEGRADED_CLAIM`/`BROKEN_SENSOR`/`DEGRADED_UNKNOWN` 下重启后 Mutter 重新认领 → `success`（拔盖）/ `partial`（插盖 A 闸门）；代理 12 s 内未重新出现 → `failure` |
+| F-2.10 | 代理重启前置跳过 | `S_OK` / `S_LIMITED_BY_POLICY` / `S_BROKEN_HARDWARE` 点击 → `skipped`，无 D-Bus 调用；次数上限 3、同动作 60 s、与重认领共享全局 10 s 冷却 |
 
 ### F-3 UI
 
 | # | 用例 | 期望 |
 |---|---|---|
-| F-3.1 | 图标分层 | 6 种整体状态 → 6 个图标（见 `01-requirements.md` §6.1；不混淆故障与限制） |
-| F-3.2 | 引导文案 | `LIMITED_BY_POLICY` 时明确说明"拔 Type Cover"且**注明重认领无效** |
+| F-3.1 | 图标分层 | 6 种整体状态 → 6 个图标（见 `01-requirements.md` §6.1；不混淆故障与限制）；诊断详情层图标只表状态类型（受限/正常/警示/错误/未知） |
+| F-3.2 | 引导文案 | 一级显示一句动作（`LIMITED_BY_POLICY`：`拔掉 Type Cover 即可恢复自动旋转。`），健康态隐藏；长解释不进菜单；无效动作由结果行告知 |
 | F-3.3 | 不重复打扰 | 同一故障状态不重复弹提示 |
 | F-3.4 | 菜单打开即刷新 | 打开瞬间显示最新状态 |
-| F-3.5 | 结果反馈 | 每个动作后显示 success/partial/failure/skipped + 原因 |
+| F-3.5 | 结果反馈 | 每个动作后显示 success/partial/failure/skipped + 前/后态中文标签 + 原因 + 建议（多行）；一级菜单为两层结构（诊断详情可折叠） |
 
 ### F-4 诊断报告
 
@@ -289,7 +291,7 @@ echo "  count=$(journalctl -b --no-pager 2>/dev/null | grep -c 'Failed to claim 
 | **前置研究** | T-0、T-2 | 决定 V0.x 范围与文案 |
 | **V0.1**（状态监控） | F-1、F-3.1/F-3.2/F-3.4、F-4.1、F-5.1/F-5.5；方向锁定状态查看 | 只读探测（仅复制诊断时写剪贴板） |
 | **V0.2**（安全恢复） | F-2.1–F-2.6、F-3.3/F-3.5、F-5.2；方向锁定切换 | 核心价值 |
-| **V0.3**（代理重启） | F-2.7/F-2.8、T-2 结论落地 | 需 T-2 支撑 |
+| **V0.3**（代理重启） | F-2.7–F-2.10、T-2 结论落地 | 需 T-2 支撑；受限 Polkit 规则一次性安装 |
 | **V0.4**（路线 B） | T-4、T-5、F 系列 + 插盖状态下旋转 | 需 T-4 支撑 |
 
 ---

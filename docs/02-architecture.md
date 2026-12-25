@@ -79,6 +79,7 @@ surface-rotation-manager@local/
 - `stale`：可读到方向值但 60 s 未变化——静置设备的正常表现，**不构成故障**，仅影响 Sensor 层展示文案（与 `04-test-plan.md` F-1.2 的 60 s 阈值一致）
 - `silent`：代理在且 `HasAccelerometer=true`，但 `AccelerometerOrientation` 属性缺失或为空（无输出）
 - `unknown`：探测失败、代理不可达或读不到属性
+- 哨兵值：无认领客户端时 proxy 输出字符串 `'undefined'`（A 闸门态 Mutter 不认领即为此态）。它是非空字符串，状态判定沿用 `live`/`stale` 计时（不改变归并结论，`S_LIMITED_BY_POLICY` 仍为限制态），但**不作为方向值展示**（`describeLayers` 过滤该字面量）。
 
 **Policy 层取值优先级**：读不到 `touch-mode` 或 `orientation-lock` → `unknown`；`touch-mode=false` → `blocked-by-touch-mode`（A 闸门优先）；否则 `orientation-lock=true` → `blocked-by-lock`；否则 `allowed`。
 
@@ -121,14 +122,17 @@ if (!managed) reportSensorFailure();
 
 ### 3.4 归并结果 → 用户建议
 
-| 整体状态 | 建议文案要点 | 可用动作 |
+| 整体状态 | 一级引导文案（一句动作；健康态隐藏） | 可用动作 |
 |---|---|---|
-| `OK` | 自动旋转正常工作；方向已手动锁定时注明 | （V0.1 无动作；V0.2 起锁定切换） |
-| `DEGRADED_CLAIM` | Mutter 认领失败且已卡死；重新认领可恢复（保留现有方向锁定） | **重新认领**、重启代理 |
-| `LIMITED_BY_POLICY` | 硬件缺 tablet-mode 开关，原生路径受限；拔盖或升级到路线 B；重新认领**无效** | 重新认领（并注明无效） |
-| `BROKEN_SENSOR` | 传感器存在但无方向数据输出 | 重启代理、复制报告 |
-| `BROKEN_HARDWARE` | 未检测到加速度计 | 复制报告 |
-| `DEGRADED_UNKNOWN` | 探测不完整或失败 | 重试探测、复制报告 |
+| `OK` | （无；锁定时：`开启「自动旋转」可解除方向锁定。`） | 锁定切换 |
+| `DEGRADED_CLAIM` | `点「重新认领加速度计」恢复。`（锁定态：`…恢复，并保留方向锁定。`） | **重新认领**、重启代理 |
+| `LIMITED_BY_POLICY` | `拔掉 Type Cover 即可恢复自动旋转。` | 重新认领（结果 partial；无效操作由结果行告知） |
+| `BROKEN_SENSOR` | `点「重启传感器代理」重试。` | 重启代理、复制报告 |
+| `BROKEN_HARDWARE` | `请复制诊断报告。` | 复制报告 |
+| `DEGRADED_UNKNOWN` | `稍后刷新，或复制诊断报告。` | 重试探测、重启代理、复制报告 |
+
+层值与结果行使用中文短标签（`正常 / 策略限制 / 认领失败 / 传感器无输出 / 无加速度计 / 状态未知`）；`S_*` 状态码、版本与日志只出现在诊断报告。
+诊断详情（`describeLayerIcons`）每层图标只表达状态类型（正常/受限/警示/错误/未知），文字给出层名与值；A 闸门相关层（`mutter=unmanaged` 且 `policy=blocked-by-touch-mode`、`policy=blocked-by-touch-mode`）用 `rotation-locked-symbolic`，不使用故障图标。
 
 ---
 
@@ -177,7 +181,7 @@ if (!managed) reportSensorFailure();
 |---|---|---|---|---|
 | `toggleAutoRotate` | 写 `orientation-lock` | 无 | 低 | 是（切换语义） |
 | `reclaimAccelerometer` | 翻转 `orientation-lock` 再还原 | 无 | 低 | 是 |
-| `restartSensorProxy` | `pkexec systemctl restart iio-sensor-proxy` | **提权** | 中 | 是 |
+| `restartSensorProxy` | 受限 Polkit 规则 + systemd D-Bus `RestartUnit` | 受限 Polkit（规则安装需 root） | 中 | 是 |
 | `copyDiagnostics` | 采集 + 写剪贴板 | 无 | 无 | 是 |
 
 **限制范围（C4）**：单会话 3 次上限、同动作 60 s 冷却、全局 10 s 冷却只作用于**恢复动作**
@@ -212,16 +216,30 @@ TEMP = !OLD
 
 **唯一需要提权的动作是 `restartSensorProxy`。**
 
-方案（V0.2 用 b，V0.3 收敛为 a）：
+**实现（Q3 方案 a）**：
 
-- **(b) 立即可用**：通过 `pkexec` 调用一个**固定的、参数不可控**的命令。
-  关键：命令路径与参数写死在扩展中，用户不可编辑；不接受任何用户输入拼接。
-- **(a) 目标形态**：专用 systemd unit（如 `surface-rotation-manager-reset.service`），
-  配一份 Polkit 策略文件，只允许该 unit 的 `restart`。
+- 系统侧只有一份受限 Polkit 规则文件：`/etc/polkit-1/rules.d/50-surface-rotation-manager.rules`
+  （由 `scripts/install-privileged.sh` 安装，需管理员执行一次）。
+  规则仅对 `org.freedesktop.systemd1.manage-units` 且 `unit == iio-sensor-proxy.service`、
+  `verb == restart`、`subject.local && subject.active` 返回 `polkit.Result.YES`；其余一律不介入。
+- 扩展侧 `privileged.js` 通过 system bus 调 `org.freedesktop.systemd1.Manager.RestartUnit
+  ('iio-sensor-proxy.service', 'replace')`：单元名、方法与参数全部写死，不接受任何外部输入。
+- 不使用 `pkexec`，不弹密码框，不缓存凭据，不新增 systemd unit。
+
+**失败路径**（`privileged.restartSensorProxy()` 返回 `{ok, code, detail}`）：
+
+| code | 含义 | 处理 |
+|---|---|---|
+| `denied` | 规则文件不存在（本地预检，不发 D-Bus 调用，避免 systemd 默认策略弹认证框）或 systemd 返回 `AccessDenied`（会话非 active） | `failure`，`nextSuggestion` 指向安装脚本 |
+| `no-unit` | systemd 中无 `iio-sensor-proxy.service` | `failure` |
+| `timeout` | D-Bus 调用超时 | `failure` |
+| `error` / `no-bus` | 其他 D-Bus / 总线错误 | `failure` |
+
+规则安装后 polkitd 自动重读 `rules.d`，无需重启服务。
 
 **禁止**：
 - 把 `sudo` 命令暴露给用户可编辑的输入框
-- 使用无限制的 `pkexec sh -c "$USER_INPUT"`
+- 接受外部传入的 unit 名或其他 D-Bus 参数
 - 缓存或存储 root 凭据
 
 ### 5.4 动作结果反馈（C5）

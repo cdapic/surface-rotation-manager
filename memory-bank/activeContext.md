@@ -11,8 +11,12 @@
 ## 当前阶段
 
 **V0.1、V0.2 均已实现并通过真机验收**（2026-12-24；记录 `experiments/V0.1/results.md`、`experiments/V0.2/results.md`）。
-- V0.2 真机通过：方向锁定开关、重认领（当前 A 闸门态返回 partial）、原锁定保留、60 s 冷却、3 次上限、结果行反馈、禁用/重启用无残留；临时验收驱动已清理。
-- 待办：UI 文案收敛（用户反馈啰嗦，功能稳定后统一精简）；下一步 V0.3 代理重启（受限 Polkit，F-2.7/F-2.8）。
+**V0.3（代理重启）验收通过**（2026-12-24；`experiments/V0.3/results.md`、baseline §13）：
+- Q3 (a) 已落地：`/etc/polkit-1/rules.d/50-surface-rotation-manager.rules` 仅允许本地活动会话用户对 `iio-sensor-proxy.service` 执行 `restart`；扩展走 systemd D-Bus `RestartUnit`，不用 `pkexec`、无密码弹窗。
+- 真机：23:44/23:48/23:53 三次真实重启均授权通过（无密码），`MainPID 101371→179076→180561→185517`，无新增 `Failed to claim accelerometer`（总 count 4 条历史）；真实会话菜单路径：A 闸门态点击 → `skipped`（不消耗次数），合成 `S_DEGRADED_CLAIM` 前态 → 真实重启 → `partial`（1212 ms、剩余 2/3）、菜单项显示「本会话剩余 2 次」。
+- 真机发现：A 闸门态重启后 `AccelerometerOrientation='undefined'`（Mutter 不自动认领；真实翻转 `orientation-lock` 可恢复 `normal`）；`describeLayers` 已过滤该哨兵（healthModel 46 项）。
+- `success` 路径、冷却/上限由单测覆盖（未复现真机 B 闸门挂起流程）。
+- UI 文案收敛已完成（2026-12-25）：短标签、短句引导、多行结果行（中文前/后态）。待同步扩展目录并重登生效；之后进入 V0.4 前置（T-4、T-5）。
 
 ## 已完成台架实验
 
@@ -25,8 +29,11 @@
 
 ## 下一步动作
 
-1. UI 文案收敛：当前菜单偏啰嗦（用户反馈，测试期占位）；V0.2/V0.3 功能稳定后精简层标签与引导文案。
-2. 进入 V0.3 代理重启（受限 Polkit，F-2.7/F-2.8）。
+1. 待用户重登确认 UI 分层重排后的真实观感：一级 = 状态图标+结论 + 一句动作引导 + 操作；诊断详情子菜单（图标+层名：值）；结果行多行。按反馈微调后，进入 V0.4 前置（T-4、T-5）。
+2. V0.4 前置：T-4（扩展自建 SensorProxy 认领不影响 Mutter）、T-5（`ApplyMonitorsConfig(temporary)` 不写 `monitors.xml`）。
+3. 可选补验：真机复现 B 闸门（锁屏 + 挂起/唤醒）以实测 F-2.9 `success` 路径（当前由单测覆盖）。
+4. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；`iio-sensor-proxy` PID 185517（23:53:55 启动）。
+5. KI-1 触控板 HID-BPF 修复已安装并生效（2026-12-25 00:48）：`udev-hid-bpf 2.2.0` + `scripts/install-hid-bpf.sh` 产物；当前设备 `0003:045E:09B5.003C` 的 614 字节报告描述符偏移 530/578/597/599 已清零（BPF 生效）。观察期：冷启动/重登/挂起/热插拔稳定性与手势；`sudo ./scripts/install-hid-bpf.sh --check` 复查，`--uninstall` 回滚。
 
 ## 收尾时系统状态（2026-12-24 15:58）
 
@@ -48,7 +55,7 @@
 |---|---|---|
 | Q1 | 新建扩展 vs 改造 observer | 已定：(a) 新建 `surface-rotation-manager@local` |
 | Q2 | 重新认领的触发方式 | 已定：(a) 翻转 `orientation-lock` |
-| Q3 | 代理重启提权通道 | 暂定：(b) `pkexec systemctl` 固定命令；V0.3 收敛为专用 systemd + polkit |
+| Q3 | 代理重启提权通道 | 已定：(a) 受限 Polkit 规则（仅 `iio-sensor-proxy.service` 的 `restart`）+ systemd D-Bus `RestartUnit`，不用 pkexec |
 | Q4 | 方向数据是否更新判定 | 已定：(a) 连续 `AccelerometerOrientation` 取值对比 |
 | Q5 | 代理重启后是否重新认领 | 已答（T-2）：会，Mutter 自动重新 Claim；重启代理有效 |
 
@@ -58,11 +65,14 @@
 - `probes/sensorProbe.js`：system bus `Properties.GetAll` 只读探测 + 新鲜度（60 s）+ 名称/属性事件。
 - `probes/mutterProbe.js`：`global.backend.get_monitor_manager().get_panel_orientation_managed()` + notify/signal。
 - `probes/policyProbe.js`：GSettings `orientation-lock` + seat `touch-mode`（支持注入测试）。
-- `diagnostics.js`：纯文本诊断（版本/四层/代理/IIO buffer/认领失败/指针设备）。
-- `indicator.js`：顶栏图标 + 四层/锁定行 + 引导文案 + 复制诊断结果行；菜单打开触发刷新。
-- `extension.js`：装配、事件驱动刷新（idle 合并）、60 s 兜底、logind 唤醒、异常保留上次有效快照并归 `S_DEGRADED_UNKNOWN`、`disable()` 释放全部监听/定时器/proxy。
-- `tests/healthModel.test.js` 41 项断言；`scripts/check.sh` 通过。
-- git 已初始化（分支 `main`），尚无提交（本机无 git 身份配置）。
+- `diagnostics.js`：纯文本诊断（版本/四层/代理/IIO buffer/认领失败/指针设备/受限 Polkit 规则安装状态）。
+- `privileged.js`：唯一提权出口；system bus `org.freedesktop.systemd1.Manager.RestartUnit('iio-sensor-proxy.service','replace')`，参数写死；错误分类 denied/no-unit/timeout/error/no-bus。
+- `recovery.js`：新增 `restartSensorProxy()`（前置状态集 {DEGRADED_CLAIM, BROKEN_SENSOR, DEGRADED_UNKNOWN}；总线名监视确认重启 ≤12 s；有界稳定轮询 500 ms×10；success/partial/failure 判定）；`_limitSkip` 为两恢复动作共享次数/冷却。
+- `indicator.js`：新增「重启传感器代理」项与按动作的剩余次数（`updateRemaining(action, remaining)`）。
+- `extension.js`：装配 `PrivilegedActions` 与 `onRestartSensorProxy`；`_updateRemaining()` 刷新两动作次数。
+- `scripts/install-privileged.sh`：安装/卸载/检查受限 Polkit 规则（需管理员）。
+- `tests/healthModel.test.js` 41 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 27 项；`scripts/check.sh` 通过。
+- git 已初始化（分支 `main`）。
 
 ## 约束提醒
 

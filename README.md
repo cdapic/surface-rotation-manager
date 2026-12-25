@@ -23,9 +23,10 @@ GNOME 自带界面的问题在于两者表现相同：快速设置里的 Auto Ro
 
 - **四层健康模型**：Hardware / Sensor / Mutter / Policy 独立归并，不把策略限制误报成故障。
 - **顶栏状态图标**：用不同图标区分正常、策略限制、认领失败、传感器异常、硬件缺失、状态未知。
-- **下拉菜单**：展示四层状态、`orientation-lock`、最近一次动作结果和当前状态的处理建议。
+- **下拉菜单**：状态图标 + 状态结论 + 一句动作引导，四层指标与方向锁定收在「诊断详情」子菜单，另有最近一次动作结果。
 - **自动旋转开关**：切换 `orientation-lock`，即 GNOME 的自动旋转锁定设置。
 - **重新认领加速度计**：短暂翻转并还原 `orientation-lock`，触发 Mutter 重新 Claim 加速度计；保留用户原始锁定状态，失败自动回滚。
+- **重启传感器代理**：经受限 Polkit 规则调用 systemd `RestartUnit` 重启 `iio-sensor-proxy.service`，用于认领失败卡死或传感器无数据；不用 `pkexec`、不弹密码，有界等待重连并验证结果。
 - **诊断报告**：一键复制纯文本报告，包含版本、journal 认领失败记录、四层状态、SensorProxy 属性、IIO buffer 和指针设备。
 - **事件驱动刷新**：传感器/代理/策略变化、菜单打开、睡眠唤醒后立即刷新；另有 60 s 低频兜底探测。
 - **安全限制**：恢复动作仅用户触发；每会话每动作最多 3 次、同动作冷却 60 s、全局冷却 10 s，计数仅在内存中维护。
@@ -64,15 +65,26 @@ gnome-extensions enable surface-rotation-manager@local
 
 然后注销并重新登录。GNOME Shell 51 不支持热重载扩展（`ReloadExtension` 已不可用），直接重登或重启会话即可加载。
 
+「重启传感器代理」需要一次性安装受限 Polkit 规则（仅允许本地活动会话用户对 `iio-sensor-proxy.service` 执行 `restart`）：
+
+```bash
+sudo ./scripts/install-privileged.sh            # 安装
+./scripts/install-privileged.sh --check         # 检查
+sudo ./scripts/install-privileged.sh --uninstall  # 移除
+```
+
+未安装规则时该动作会明确失败并给出安装提示，不会静默或弹密码框。
+
 ## 使用
 
 点击顶栏图标打开菜单：
 
-- 上半部分展示整体状态、加速度计、方向数据、Mutter 管理、策略、方向锁定六行。
+- 菜单分两层：顶部一行「状态图标 + 整体状态」与一句动作引导（健康态隐藏），其下是自动旋转开关、重新认领、重启代理；四层指标与方向锁定收进「诊断详情」子菜单，每行「状态图标 + 层名：值」。
 - **自动旋转**开关对应 GNOME 的 `orientation-lock`。关闭自动旋转即开启方向锁定；该操作是用户直接设置，不受恢复次数限制。
 - **重新认领加速度计**用于 `S_DEGRADED_CLAIM` 状态：尝试让 Mutter 重新认领加速度计。结果为 `success`、`partial`、`failure` 或 `skipped`，原因和建议显示在结果行。
+- **重启传感器代理**用于 `S_DEGRADED_CLAIM`、`S_BROKEN_SENSOR`、`S_DEGRADED_UNKNOWN`：请求 systemd 重启代理，等待代理重新出现后重新探测（最长约 5 s 轮询）；健康、A 闸门限制、无硬件时直接 `skipped`。
 - **复制诊断报告**把当前状态、日志摘要和设备信息复制到剪贴板。
-- 底部引导文案说明当前状态该做什么，例如策略限制时提示原生自动旋转需要拔掉 Type Cover，且重新认领不会解除该限制。
+- 动作结果行用中文状态标签展示前后态，原因与建议各占一行；技术细节留在诊断报告。
 
 恢复动作的次数与冷却：
 
@@ -87,8 +99,8 @@ gnome-extensions enable surface-rotation-manager@local
 - 不自动恢复、不自动重试、不循环重启服务。
 - 不修改 `monitors.xml`，不写持久状态。
 - 不修改内核、Mutter 或系统配置。
-- V0.2 的状态检测、方向锁定切换和重新认领都不需要 root。
-- V0.3 的代理重启将走受限 Polkit 通道，目前尚未实现；`lib/privileged.js` 为保留入口。
+- 状态检测、方向锁定切换、重新认领都不需要 root。
+- 代理重启走受限 Polkit 规则 + systemd D-Bus `RestartUnit`：唯一额外系统改动是 `/etc/polkit-1/rules.d/50-surface-rotation-manager.rules`（只授权 `iio-sensor-proxy.service` 的 `restart`），不使用 `pkexec`，不缓存凭据。
 
 ## 已知限制
 
@@ -106,7 +118,7 @@ lib/
   healthModel.js      四层健康模型、归并、图标与文案
   recovery.js         恢复动作、原值保留、次数与冷却
   diagnostics.js      诊断报告文本生成
-  privileged.js       受限提权入口（V0.3 代理重启保留）
+  privileged.js       受限提权出口（systemd RestartUnit，Polkit 规则限定单 unit）
   probes/
     sensorProbe.js    SensorProxy 与 IIO 状态只读探测
     mutterProbe.js    Mutter 面板方向托管状态探测
@@ -115,6 +127,7 @@ scripts/
   check.sh            元数据/语法/单元测试检查
   collect-state.sh    单次完整状态采集
   probe-state.py      只读 JSON 状态采样
+  install-privileged.sh  安装/卸载/检查受限 Polkit 规则
 tests/                健康模型与恢复逻辑单元测试
 docs/                 基线、需求、架构、状态机、测试计划、已知问题
 experiments/          T 系列台架实验数据与 V0.1/V0.2 验收记录
@@ -132,7 +145,8 @@ memory-bank/          项目上下文与决策记忆
 测试覆盖：
 
 - `tests/healthModel.test.js`：状态归并、图标映射、层描述与引导文案。
-- `tests/recovery.test.js`：原值保留、失败回滚、幂等、冷却、会话上限、结果结构。
+- `tests/recovery.test.js`：原值保留、失败回滚、幂等、冷却、会话上限、结果结构、代理重启验证与失败路径。
+- `tests/privileged.test.js`：受限提权调用的固定参数、错误分类（拒绝/无单元/超时/其他）与不抛异常。
 
 代码约束和架构边界见 [CLAUDE.md](CLAUDE.md) 与 [docs/02-architecture.md](docs/02-architecture.md)。文档索引见 [docs/README.md](docs/README.md)。
 
