@@ -37,6 +37,9 @@
 - [x] UI 分层重排（2026-12-25 用户反馈后）：一级菜单改为「状态图标+状态结论 → 一句动作引导（健康/无引导时隐藏）→ 操作」；四层指标与方向锁定收进「诊断详情」`PopupSubMenuMenuItem`，每层 `PopupImageMenuItem`（`describeLayerIcons`：图标只表状态类型，A 闸门用 `rotation-locked-symbolic` 不用故障图标）；引导压缩为动作句（如 `拔掉 Type Cover 即可恢复自动旋转。`）；隔离 Shell 实测菜单项/图标顺序与结果行正常；单测 healthModel 64 + recovery 226 + privileged 31 通过；用户确认观感舒适
 - [x] T-5 临时旋转是否写盘（H5 成立，2026-12-25）：`ApplyMonitorsConfig(serial, method=1 temporary, transform=1)` 生效并可还原（用户目视屏幕旋转）；`~/.config/monitors.xml` 全程不存在（未创建）。发现 GNOME 51.2 API 实况：`GetCurrentState` v2 `a(iiduba(ssss)a{sv})` vs `ApplyMonitorsConfig` 旧布局 `a(iiduba(ssa{sv}))`。见 `docs/00-baseline.md` §14、`experiments/T-5/results.md`
 - [x] T-4 路线 B 前置验证（H4 成立，2026-12-25）：A 闸门态独立 sender claim/release 成功且 `managed` 不变；正常会话（拔盖 `managed=true`）并发认领期间转动平板：客户端收 `left-up` 事件、Mutter 同步 `transform 0→1→0`、`claim_fail_count=0`、释放后正常。见 `docs/00-baseline.md` §15、`experiments/T-4/results.md`
+- [x] 顶栏图标位置设置：schema `panel-position`（`left`/`right`，默认 `right`）、`metadata.json` `settings-schema`、`extension.js` `getSettings()` + 桥接信号重建 indicator（恢复快照/剩余次数）、`indicator.enable(box)`、`prefs.js`（Adw ComboRow「顶栏 → 图标位置」）、`.gitignore` 排除 `gschemas.compiled`、`check.sh` 增加 schema 严格校验；`check.sh` 通过
+- [x] 顶栏图标位置设置部署与用户会话验证（2026-12-28）：用户副本编译 schema 并重登；`panel-position=left` 写入，扩展加载正常（dconf `'left'`；journal 16:05:55 enabled）；见 `docs/00-baseline.md` §16
+- [ ] 顶栏位置设置残余复核（F-3.6）：锁屏/解锁后按位置重建与动作剩余次数逐项确认（用户会话左/右切换已实测）
 - [ ] V0.4：路线 B（前置 T-4/T-5 已完成；F 系列全通过 + 插盖旋转；实现前建议补 T-4.2：B 闸门态扩展认领是否恢复输出）
 
 ## 版本验收表

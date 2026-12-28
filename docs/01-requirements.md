@@ -128,7 +128,7 @@ GNOME 51 快速设置里的 "Auto Rotate" 开关可见性绑定
 
 ### 6.1 面板指示器
 
-- 位置：右上角（`Main.panel.addToStatusArea`，`box='right'`）
+- 位置：默认右上角（`Main.panel.addToStatusArea`，`box='right'`），可由设置 `panel-position` 切换为左上角（`box='left'`），切换立即生效
 - 形态：单图标 + 下拉菜单（不常驻文字，避免顶栏噪声）
 - 图标语义：**分层，不做单一红绿灯**
 

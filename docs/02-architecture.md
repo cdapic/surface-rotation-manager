@@ -36,7 +36,9 @@
 surface-rotation-manager@local/
 ├── metadata.json
 ├── extension.js              # 入口：装配各模块，注册 panel indicator
-├── prefs.js                  # （V0.3+）设置项
+├── prefs.js                  # 设置界面（顶栏图标位置）
+├── schemas/
+│   └── org.gnome.shell.extensions.surface-rotation-manager.gschema.xml
 └── lib/
     ├── indicator.js          # 面板图标 + 菜单构建
     ├── healthModel.js        # 四层健康模型：状态定义、归并、判定
@@ -53,7 +55,9 @@ surface-rotation-manager@local/
 
 | 模块 | 职责 | 关键约束 |
 |---|---|---|
-| `indicator.js` | 渲染图标与菜单；把用户动作路由到 recovery | 不含任何探测逻辑；不直接碰 D-Bus |
+| `indicator.js` | 渲染图标与菜单；把用户动作路由到 recovery；按传入位置挂到顶栏 | 不含任何探测逻辑；不直接碰 D-Bus；不直接读 GSettings |
+| `prefs.js` | 设置界面：顶栏图标位置（左侧/右侧） | 仅读写本扩展 GSettings；不作探测、不提权 |
+| `schemas/` | 本扩展 GSettings schema（`panel-position`，choices `left`/`right`，默认 `right`） | 编译产物 `gschemas.compiled` 不入库；schema 未编译时 `getSettings()` 失败只记错误并按默认 `right` 运行 |
 | `healthModel.js` | 定义四层状态与归并规则；产出"整体结论 + 建议" | 纯函数，无副作用，可单测 |
 | `probes/*` | 只读探测，各自负责一层 | 不得写任何系统状态；不得长时间阻塞 |
 | `recovery.js` | 执行恢复动作，含原值保留、次数上限、结果反馈 | 每个动作返回结构化结果；失败必须回滚 |

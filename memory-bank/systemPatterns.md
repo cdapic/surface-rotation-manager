@@ -3,7 +3,7 @@
 ## 分层
 
 ```
-UI 层       GNOME Shell 扩展（indicator.js）
+UI 层       GNOME Shell 扩展（indicator.js + prefs.js）
 编排层      HealthModel / RecoveryController / DiagnosticsCollector
 探测层      SensorProbe / MutterProbe / PolicyProbe（只读）
 系统层      iio-sensor-proxy、Mutter、GNOME Shell、GSettings
@@ -16,7 +16,9 @@ UI 层       GNOME Shell 扩展（indicator.js）
 
 | 模块 | 职责 | 约束 |
 |---|---|---|
-| `indicator.js` | 渲染图标与菜单，动作路由到 recovery | 不含探测逻辑，不直接碰 D-Bus |
+| `indicator.js` | 渲染图标与菜单，动作路由到 recovery；按传入 box 挂顶栏 | 不含探测逻辑，不直接碰 D-Bus，不直接读 GSettings |
+| `prefs.js` | 设置界面：顶栏图标位置（左侧/右侧），选择即写入 | 不做探测/提权 |
+| `schemas/` | 本扩展 GSettings schema（`org.gnome.shell.extensions.surface-rotation-manager`，key `panel-position`，choices `left`/`right`，默认 `right`） | `gschemas.compiled` 不入库 |
 | `healthModel.js` | 四层状态定义、归并、结论与建议 | 纯函数，无副作用 |
 | `probes/sensorProbe.js` | Hardware + Sensor 两层（含方向值新鲜度） | 只读 `Properties.GetAll`，不 Claim/Release |
 | `probes/mutterProbe.js` | Mutter 托管状态（`global.backend.get_monitor_manager()`） | 只读 |
@@ -50,6 +52,7 @@ Sensor=live|stale:
 
 - `Sensor=stale`（60 s 未变化）不构成故障；`blocked-by-lock` 是用户意图，不作 A 闸门限制处理。
 - 6 个整体状态各自对应 1 个 Adwaita symbolic 图标（见 `docs/01-requirements.md` §6.1）。
+- 顶栏图标默认右侧，可由 `panel-position` 切换左/右；`extension.js` 监听 `changed::panel-position`，先销毁旧 indicator 再按新位置重建，并恢复当前快照展示与动作剩余次数。
 - 菜单两层：一级只留状态结论（`PopupImageMenuItem`，图标同顶栏）+ 一句动作引导（`PopupMenuItem`，空则隐藏）+ 操作；四层与方向锁定收进 `PopupSubMenuMenuItem('诊断详情')`，每层 `PopupImageMenuItem`，不可交互。
 - 层图标只表状态类型（正常/受限/警示/错误/未知），文字给层名与值；A 闸门相关层用 `rotation-locked-symbolic`，不得用故障图标；结果行用中文 `stateLabel` 展示前/后态。
 

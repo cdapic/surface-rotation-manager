@@ -611,3 +611,13 @@ function rotate_to(transform) {
 
 - **H4 成立**：独立 sender 并发认领不会破坏 Mutter 的认领与旋转；代理允许多 sender 并发认领，Mutter 仍随方向变化执行 `transform` 切换。
 - 限制：未直接读取代理内部 `clients[]`（debug 未开，行为证据判定）；单次转动/单个额外 sender；未覆盖多次 claim/release、锁屏/会话切换 release 生命周期与 B 闸门（`S_DEGRADED_CLAIM`）态下的扩展认领效果（建议 V0.4 实现前补 T-4.2）。
+
+---
+
+## 16. 顶栏位置设置用户会话验证（2026-12-28，已验证）
+
+- 部署：用户副本 `~/.local/share/gnome-shell/extensions/surface-rotation-manager@local/` 含 `prefs.js`、`schemas/` 与 `glib-compile-schemas` 生成的 `gschemas.compiled`。
+- 设置写入：`dconf read /org/gnome/shell/extensions/surface-rotation-manager/panel-position` → `'left'`（用户已从默认 `'right'` 切换）。
+- 重登加载：`journalctl -b _COMM=gnome-shell`（PID 95094）16:05:55 `[surface-rotation-manager] enabled` 与状态探测行；无 `extension settings unavailable`、无 JS ERROR。
+- 用户确认顶栏位置设置可用。
+- 限制：未逐项记录锁屏/解锁重建与动作剩余次数复核结果。

@@ -34,6 +34,14 @@ export default class SurfaceRotationManagerExtension extends Extension {
         }
 
         this._settings = new Gio.Settings({schema_id: LOCK_SCHEMA});
+        this._extensionSettings = null;
+        this._panelPositionSignalId = 0;
+        try {
+            this._extensionSettings = this.getSettings();
+        } catch (e) {
+            // schema 未编译时不能让整个扩展失效，按默认位置继续运行
+            console.error(`[surface-rotation-manager] extension settings unavailable: ${e.message}`);
+        }
         this._sensorProbe = new SensorProbe({onChange: () => this._scheduleRefresh()});
         this._mutterProbe = new MutterProbe({onChange: () => this._scheduleRefresh()});
         this._policyProbe = new PolicyProbe({
@@ -52,19 +60,15 @@ export default class SurfaceRotationManagerExtension extends Extension {
             privileged: this._privileged,
             log: msg => console.log(msg),
         });
-        this._indicator = new Indicator({
-            onOpen: () => this._refresh('menu-open'),
-            onCopyDiagnostics: () => this._copyDiagnostics(),
-            onSetAutoRotate: enabled => this._runAction(() => this._recovery?.setAutoRotate(enabled)),
-            onReclaimAccelerometer: () => this._runAction(() => this._recovery?.reclaimAccelerometer()),
-            onRestartSensorProxy: () => this._runAction(() => this._recovery?.restartSensorProxy()),
-        });
-
         this._sensorProbe.enable();
         this._mutterProbe.enable();
         this._policyProbe.enable();
-        this._indicator.enable();
-        this._updateRemaining();
+        this._createIndicator();
+        if (this._extensionSettings) {
+            this._panelPositionSignalId = this._extensionSettings.connect(
+                'changed::panel-position',
+                () => this._onPanelPositionChanged());
+        }
         this._sleepSignalId = this._subscribeSleep();
         this._timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, FALLBACK_INTERVAL_S, () => {
             this._refresh('fallback');
@@ -92,6 +96,14 @@ export default class SurfaceRotationManagerExtension extends Extension {
             }
             this._sleepSignalId = 0;
         }
+        if (this._panelPositionSignalId) {
+            try {
+                this._extensionSettings?.disconnect(this._panelPositionSignalId);
+            } catch (e) {
+                console.error(`[surface-rotation-manager] settings disconnect failed: ${e.message}`);
+            }
+            this._panelPositionSignalId = 0;
+        }
         this._recovery?.destroy();
         this._sensorProbe?.destroy();
         this._mutterProbe?.destroy();
@@ -105,10 +117,48 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._indicator = null;
         this._diagnostics = null;
         this._settings = null;
+        this._extensionSettings = null;
         this._snapshot = null;
         this._seat = null;
         this._lastHealthState = null;
+        this._panelPositionSignalId = 0;
         console.log('[surface-rotation-manager] disabled');
+    }
+
+    _getPanelPosition() {
+        if (!this._extensionSettings)
+            return 'right';
+        const value = this._extensionSettings.get_string('panel-position');
+        return value === 'left' || value === 'right' ? value : 'right';
+    }
+
+    _createIndicator() {
+        this._indicator = new Indicator({
+            onOpen: () => this._refresh('menu-open'),
+            onCopyDiagnostics: () => this._copyDiagnostics(),
+            onSetAutoRotate: enabled => this._runAction(() => this._recovery?.setAutoRotate(enabled)),
+            onReclaimAccelerometer: () => this._runAction(() => this._recovery?.reclaimAccelerometer()),
+            onRestartSensorProxy: () => this._runAction(() => this._recovery?.restartSensorProxy()),
+        });
+        this._indicator.enable(this._getPanelPosition());
+        if (this._snapshot) {
+            const health = computeHealth(this._snapshot);
+            this._indicator.refresh(this._snapshot, health);
+        }
+        this._updateRemaining();
+    }
+
+    _rebuildIndicator() {
+        // GNOME Shell 不允许同 role 重复 addToStatusArea，先销毁旧图标再按新位置重建
+        this._indicator?.disable();
+        this._indicator = null;
+        this._createIndicator();
+    }
+
+    _onPanelPositionChanged() {
+        if (this._destroyed)
+            return;
+        this._rebuildIndicator();
     }
 
     _subscribeSleep() {

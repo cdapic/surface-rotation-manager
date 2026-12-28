@@ -16,6 +16,7 @@
 - 真机发现：A 闸门态重启后 `AccelerometerOrientation='undefined'`（Mutter 不自动认领；真实翻转 `orientation-lock` 可恢复 `normal`）；`describeLayers` 已过滤该哨兵（healthModel 46 项）。
 - `success` 路径、冷却/上限由单测覆盖（未复现真机 B 闸门挂起流程）。
 - UI 文案收敛与分层重排已完成（2026-12-25），用户重登确认观感舒适。
+- 顶栏图标位置设置（2026-12-28）：prefs 写入 `panel-position`（`left`/`right`），indicator 按位置重建；部署后用户会话重登加载正常（dconf `left`；journal 16:05:55），见 `docs/00-baseline.md` §16。
 - T-4/T-5（路线 B 前置）已验证（2026-12-25，baseline §14–§15）。
 
 ## 已完成台架实验
@@ -34,7 +35,8 @@
 1. V0.4 路线 B 实现（前置 T-4/T-5 已验证）：设计 `rotationController.js`/类似模块（独立 sender claim + `ApplyMonitorsConfig(temporary)` + orientation-lock 尊重 + disable/锁屏 release/还原），并同步 `docs/01`/`02`/`03`/`04`、`memory-bank`。
 2. 实现前建议补 T-4.2：B 闸门（`S_DEGRADED_CLAIM`）态下扩展认领是否能恢复方向输出（Mutter `is_claimed` 卡死分支）。
 3. 可选补验：真机复现 B 闸门（锁屏 + 挂起/唤醒）以实测 V0.3 F-2.9 `success` 路径（当前由单测覆盖）。
-4. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；KI-1 HID-BPF 已安装生效（`install-hid-bpf.sh --check` 可查）。当前 T-4 后为拔盖态（`touch_mode=true`/`managed=true`），用户可插回。
+4. 顶栏图标位置设置已部署并在用户会话实测（2026-12-28，F-3.6）：`panel-position=left` 写入，重登后加载正常（`docs/00-baseline.md` §16）；残余复核为锁屏/解锁重建与动作剩余次数。
+5. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；KI-1 HID-BPF 已安装生效（`install-hid-bpf.sh --check` 可查）。当前 T-4 后为拔盖态（`touch_mode=true`/`managed=true`），用户可插回。
 5. KI-1 触控板 HID-BPF 修复已安装并生效（2026-12-25 00:48）：`udev-hid-bpf 2.2.0` + `scripts/install-hid-bpf.sh` 产物；当前设备 `0003:045E:09B5.003C` 的 614 字节报告描述符偏移 530/578/597/599 已清零（BPF 生效）。观察期：冷启动/重登/挂起/热插拔稳定性与手势；`sudo ./scripts/install-hid-bpf.sh --check` 复查，`--uninstall` 回滚。
 
 ## 收尾时系统状态（2026-12-24 15:58）
@@ -70,8 +72,9 @@
 - `diagnostics.js`：纯文本诊断（版本/四层/代理/IIO buffer/认领失败/指针设备/受限 Polkit 规则安装状态）。
 - `privileged.js`：唯一提权出口；system bus `org.freedesktop.systemd1.Manager.RestartUnit('iio-sensor-proxy.service','replace')`，参数写死；错误分类 denied/no-unit/timeout/error/no-bus。
 - `recovery.js`：新增 `restartSensorProxy()`（前置状态集 {DEGRADED_CLAIM, BROKEN_SENSOR, DEGRADED_UNKNOWN}；总线名监视确认重启 ≤12 s；有界稳定轮询 500 ms×10；success/partial/failure 判定）；`_limitSkip` 为两恢复动作共享次数/冷却。
-- `indicator.js`：新增「重启传感器代理」项与按动作的剩余次数（`updateRemaining(action, remaining)`）。
-- `extension.js`：装配 `PrivilegedActions` 与 `onRestartSensorProxy`；`_updateRemaining()` 刷新两动作次数。
+- `indicator.js`：`enable(box = 'right')` 按传入位置调用 `Main.panel.addToStatusArea`；「重启传感器代理」项与按动作剩余次数（`updateRemaining(action, remaining)`）。
+- `extension.js`：`_extensionSettings = this.getSettings()`（与方向锁 `_settings` 分开）；监听 `changed::panel-position`，先 disable 旧 indicator 再重建并恢复快照/剩余次数；`disable()` 断开设置信号并置空。装配 `PrivilegedActions` 与 `onRestartSensorProxy`；`_updateRemaining()` 刷新两动作次数。
+- `prefs.js` + `schemas/`：顶栏图标位置设置（左侧/右侧，默认右侧），选择即写入生效；`metadata.json` 含 `settings-schema`；编译产物 `gschemas.compiled` 已 gitignore。
 - `scripts/install-privileged.sh`：安装/卸载/检查受限 Polkit 规则（需管理员）。
 - `tests/healthModel.test.js` 41 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 27 项；`scripts/check.sh` 通过。
 - git 已初始化（分支 `main`）。

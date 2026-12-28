@@ -35,7 +35,9 @@
 
 | 模块 | 允许做什么 | 禁止做什么 |
 |---|---|---|
-| `indicator.js` | 渲染图标与菜单、把用户动作路由到 recovery | 探测逻辑、直接碰 D-Bus |
+| `indicator.js` | 渲染图标与菜单、把用户动作路由到 recovery；按传入位置挂到顶栏 | 探测逻辑、直接碰 D-Bus、直接读 GSettings |
+| `prefs.js` | 设置界面（顶栏图标位置），读写本扩展 GSettings | 探测逻辑、提权、系统状态写操作 |
+| `schemas/` | 本扩展 GSettings schema（`panel-position`） | 提交编译产物 `gschemas.compiled` |
 | `healthModel.js` | 四层状态定义、归并、建议（纯函数） | 副作用、I/O、读系统状态 |
 | `probes/*` | 只读探测各自一层 | 写状态；调用 `ClaimAccelerometer` / `ReleaseAccelerometer`（V0.4 明确实现除外） |
 | `recovery.js` | 所有写操作的唯一入口；原值保留、失败回滚、结果结构 | 无限重试、自动触发、落盘计数 |
@@ -65,7 +67,7 @@
 
 ## 6. UI 铁律
 
-- 顶栏：单图标 + 下拉菜单，`Main.panel.addToStatusArea(..., 'right')`；图标语义按 `docs/01-requirements.md` §6.1 分层，不做单一红绿灯。
+- 顶栏：单图标 + 下拉菜单，`Main.panel.addToStatusArea(..., box)` 默认 `box='right'`，可由设置 `panel-position` 在 `left` / `right` 间切换；图标语义按 `docs/01-requirements.md` §6.1 分层，不做单一红绿灯。
 - 菜单每次打开立即强制刷新一次；动作结果显示在菜单结果行，不弹通知。
 - 文案必须区分两类状态：
   - A 闸门限制：说明无 `SW_TABLET_MODE`、原生路径需拔 Type Cover；注明重新认领无效。

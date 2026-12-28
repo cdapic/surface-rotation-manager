@@ -48,6 +48,7 @@ GNOME 自带界面的问题在于两者表现相同：快速设置里的 Auto Ro
 
 - GNOME Shell 51，Wayland 会话
 - GJS ESM（无需 npm、打包器或额外运行时依赖）
+- glib2 的 `glib-compile-schemas`（用于编译本扩展设置 schema；未编译时设置不可用，扩展按默认右侧运行并记录错误）
 - `iio-sensor-proxy` 系统服务
 - GSettings schema `org.gnome.settings-daemon.peripherals.touchscreen`
 - 扩展以 `session-modes: ["user"]` 运行，锁屏时由 GNOME 正常禁用
@@ -59,7 +60,10 @@ GNOME 自带界面的问题在于两者表现相同：快速设置里的 Auto Ro
 ```bash
 git clone https://github.com/cdapic/surface-rotation-manager.git
 mkdir -p ~/.local/share/gnome-shell/extensions
-cp -r surface-rotation-manager ~/.local/share/gnome-shell/extensions/surface-rotation-manager@local
+rm -rf ~/.local/share/gnome-shell/extensions/surface-rotation-manager@local
+mkdir -p ~/.local/share/gnome-shell/extensions/surface-rotation-manager@local
+cp -a surface-rotation-manager/. ~/.local/share/gnome-shell/extensions/surface-rotation-manager@local/
+glib-compile-schemas ~/.local/share/gnome-shell/extensions/surface-rotation-manager@local/schemas
 gnome-extensions enable surface-rotation-manager@local
 ```
 
@@ -77,7 +81,11 @@ sudo ./scripts/install-privileged.sh --uninstall  # 移除
 
 ## 使用
 
-点击顶栏图标打开菜单：
+点击顶栏图标打开菜单。
+
+顶栏图标默认在右侧，可在设置中切换为左侧或右侧，切换立即生效（无需重登）：打开扩展应用的设置（或执行 `gnome-extensions prefs surface-rotation-manager@local`），在「顶栏 → 图标位置」选择。
+
+菜单内容：
 
 - 菜单分两层：顶部一行「状态图标 + 整体状态」与一句动作引导（健康态隐藏），其下是自动旋转开关、重新认领、重启代理；四层指标与方向锁定收进「诊断详情」子菜单，每行「状态图标 + 层名：值」。
 - **自动旋转**开关对应 GNOME 的 `orientation-lock`。关闭自动旋转即开启方向锁定；该操作是用户直接设置，不受恢复次数限制。
@@ -112,7 +120,9 @@ sudo ./scripts/install-privileged.sh --uninstall  # 移除
 
 ```
 extension.js          扩展入口与刷新编排
+prefs.js              设置界面（顶栏图标位置）
 metadata.json         扩展元数据
+schemas/              GSettings schema（panel-position）
 lib/
   indicator.js        顶栏图标与下拉菜单
   healthModel.js      四层健康模型、归并、图标与文案
@@ -124,7 +134,7 @@ lib/
     mutterProbe.js    Mutter 面板方向托管状态探测
     policyProbe.js    orientation-lock 与 touch-mode 探测
 scripts/
-  check.sh            元数据/语法/单元测试检查
+  check.sh            元数据/schema/语法/单元测试检查
   collect-state.sh    单次完整状态采集
   probe-state.py      只读 JSON 状态采样
   install-privileged.sh  安装/卸载/检查受限 Polkit 规则
@@ -137,7 +147,7 @@ memory-bank/          项目上下文与决策记忆
 ## 开发与测试
 
 ```bash
-./scripts/check.sh          # 元数据 + JS 语法 + shell 语法 + 全部单元测试
+./scripts/check.sh          # 元数据 + schema 校验 + JS 语法 + shell 语法 + 全部单元测试
 ./scripts/collect-state.sh  # 采集一次完整系统状态（只读）
 ./scripts/probe-state.py    # 输出当前状态 JSON（只读）
 ```

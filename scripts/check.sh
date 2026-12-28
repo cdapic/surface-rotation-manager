@@ -8,13 +8,21 @@ fail=0
 python3 - <<'PY' || fail=1
 import json, sys
 data = json.load(open('metadata.json'))
-required = ('uuid', 'name', 'description', 'shell-version')
+required = ('uuid', 'name', 'description', 'shell-version', 'settings-schema')
 missing = [k for k in required if k not in data]
 if missing:
     sys.exit(f'metadata.json 缺少字段: {missing}')
 if data['uuid'] != 'surface-rotation-manager@local':
     sys.exit(f"uuid 不匹配: {data['uuid']}")
+expected_schema = 'org.gnome.shell.extensions.surface-rotation-manager'
+if data['settings-schema'] != expected_schema:
+    sys.exit(f"settings-schema 不匹配: {data['settings-schema']}")
 PY
+
+if ! glib-compile-schemas --strict --dry-run schemas; then
+  echo "FAIL glib-compile-schemas --strict --dry-run schemas" >&2
+  fail=1
+fi
 
 while IFS= read -r -d '' f; do
   if ! node --input-type=module --check < "$f"; then
@@ -46,6 +54,6 @@ if ! gjs -m tests/privileged.test.js; then
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "OK: metadata.json + JS 语法 + shell 语法 + 健康模型/恢复/提权逻辑测试通过"
+    echo "OK: metadata.json + GSettings schema + JS 语法 + shell 语法 + 健康模型/恢复/提权逻辑测试通过"
 fi
 exit "$fail"

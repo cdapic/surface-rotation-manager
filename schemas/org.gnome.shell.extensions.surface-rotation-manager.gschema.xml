@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.surface-rotation-manager"
+          path="/org/gnome/shell/extensions/surface-rotation-manager/">
+    <key name="panel-position" type="s">
+      <choices>
+        <choice value="left"/>
+        <choice value="right"/>
+      </choices>
+      <default>'right'</default>
+      <summary>Top panel icon position</summary>
+      <description>Which top panel box hosts the extension icon: left or right.</description>
+    </key>
+  </schema>
+</schemalist>
