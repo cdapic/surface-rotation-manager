@@ -683,3 +683,8 @@ function rotate_to(transform) {
 - 真机菜单呈现：诊断详情「路线 B」行、A 闸门接管时标题「（路线 B 接管）」与接管引导句、诊断报告「路线 B:」节。
 - 可选 T-4.2：B 闸门态下独立 sender 认领（`experiments/T-4/t42-bgate-client.js`）。
 
+### 18.4 部署与提交（2026-12-31）
+
+- 分支 `feat/v0.4-route-b` 提交 `3ed758e`（未合入 main，未 push）；真机验收（§18.3）通过后合入。
+- 用户副本已部署到 `~/.local/share/gnome-shell/extensions/surface-rotation-manager@local`，schema 已编译；与分支工作树逐文件一致（仅多 `gschemas.compiled`）。GNOME Shell 51 不热重载，需注销重登加载。
+
