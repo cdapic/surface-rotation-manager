@@ -23,6 +23,7 @@ UI 层       GNOME Shell 扩展（indicator.js + prefs.js）
 | `probes/sensorProbe.js` | Hardware + Sensor 两层（含方向值新鲜度） | 只读 `Properties.GetAll`，不 Claim/Release |
 | `probes/mutterProbe.js` | Mutter 托管状态（`global.backend.get_monitor_manager()`） | 只读 |
 | `probes/policyProbe.js` | `orientation-lock` + `touch-mode` | 只读 |
+| `probes/touchpadProbe.js` | Type Cover 触摸板描述符退化（偏移 578 = 0x00）旁路探测 | 只读 sysfs；不进四层归并/恢复状态机；退化时菜单提示 + 复制修复命令 |
 | `recovery.js` | 恢复动作：原值保留、次数/冷却、结构化结果 | 失败必须回滚 |
 | `privileged.js` | 唯一提权出口：systemd D-Bus `RestartUnit('iio-sensor-proxy.service','replace')` | 单元/方法/参数写死；授权由 `/etc/polkit-1/rules.d/50-surface-rotation-manager.rules` 限定（仅本地活动会话用户对该 unit 的 `restart`） |
 | `diagnostics.js` | 四层状态 + 版本 + 关键日志 → 纯文本 | 自包含，可粘贴 |

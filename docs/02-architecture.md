@@ -45,7 +45,8 @@ surface-rotation-manager@local/
     ├── probes/
     │   ├── sensorProbe.js    # 代理层 + 传感器层（方向值新鲜度）
     │   ├── mutterProbe.js    # Mutter 托管状态
-    │   └── policyProbe.js    # orientation-lock + touch-mode
+    │   ├── policyProbe.js    # orientation-lock + touch-mode
+    │   └── touchpadProbe.js  # Type Cover 触摸板描述符退化旁路探测（不参与健康归并）
     ├── recovery.js           # 恢复动作（含状态保留与回滚）
     ├── privileged.js         # 提权通道（Polkit / systemd）
     └── diagnostics.js        # 诊断报告生成
@@ -63,6 +64,8 @@ surface-rotation-manager@local/
 | `recovery.js` | 执行恢复动作，含原值保留、次数上限、结果反馈 | 每个动作返回结构化结果；失败必须回滚 |
 | `privileged.js` | 唯一的提权出口 | 仅暴露 `restartSensorProxy()` 一个方法 |
 | `diagnostics.js` | 汇总各层状态 + 关键日志 → 文本报告 | 报告须自包含 |
+
+`probes/touchpadProbe.js` 是旁路探测：读 sysfs 报告描述符偏移 578 判定 Type Cover 触摸板多点模式（`0x00` 退化 / `0x52` 正常 / 无 614 字节设备未连接），不进入四层归并与恢复状态机；退化时菜单追加不可交互提示行 “触摸板：多点触控退化（仅单指）” 与可点击项 “复制触摸板修复命令”，诊断报告追加 `触摸板:` 节。修复动作由用户粘贴命令在终端执行（root 操作，不走扩展）。
 
 ---
 

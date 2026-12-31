@@ -39,6 +39,8 @@
 - [x] T-4 路线 B 前置验证（H4 成立，2026-12-25）：A 闸门态独立 sender claim/release 成功且 `managed` 不变；正常会话（拔盖 `managed=true`）并发认领期间转动平板：客户端收 `left-up` 事件、Mutter 同步 `transform 0→1→0`、`claim_fail_count=0`、释放后正常。见 `docs/00-baseline.md` §15、`experiments/T-4/results.md`
 - [x] 顶栏图标位置设置：schema `panel-position`（`left`/`right`，默认 `right`）、`metadata.json` `settings-schema`、`extension.js` `getSettings()` + 桥接信号重建 indicator（恢复快照/剩余次数）、`indicator.enable(box)`、`prefs.js`（Adw ComboRow「顶栏 → 图标位置」）、`.gitignore` 排除 `gschemas.compiled`、`check.sh` 增加 schema 严格校验；`check.sh` 通过
 - [x] 顶栏图标位置设置部署与用户会话验证（2026-12-28）：用户副本编译 schema 并重登；`panel-position=left` 写入，扩展加载正常（dconf `'left'`；journal 16:05:55 enabled）；见 `docs/00-baseline.md` §16
+- [x] KI-1 触摸板多点触控退化根因与 HID-BPF 修正（2026-12-31，baseline §17）：`0090-Surface-TypeCover-Touchpad.bpf.c` 去掉 Input Mode (0x52) 屏蔽（只屏蔽 Report 7/16），`install-hid-bpf.sh --check` 判据更新（已生效 = 530=0x00/578=0x52/597=0x00/599=0x00；退化 = 578=0x00），重新编译安装；扩展新增 `probes/touchpadProbe.js` 旁路探测、退化时菜单提示行 + 「复制触摸板修复命令」、诊断报告 `触摸板:` 节；`tests/touchpadProbe.test.js` 28 项接入 `check.sh`；文档同步
+- [ ] 修正后 BPF 实机复核（接入 Type Cover 后 `install-hid-bpf.sh --check` 显示 `已生效`，双指/三指可用）与扩展新菜单项重登后显示；观察 `SET_REPORT(8)` 是否回归 ep0 卡死
 - [ ] 顶栏位置设置残余复核（F-3.6）：锁屏/解锁后按位置重建与动作剩余次数逐项确认（用户会话左/右切换已实测）
 - [ ] V0.4：路线 B（前置 T-4/T-5 已完成；F 系列全通过 + 插盖旋转；实现前建议补 T-4.2：B 闸门态扩展认领是否恢复输出）
 

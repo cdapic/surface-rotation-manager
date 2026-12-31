@@ -59,9 +59,9 @@
 
 - `scripts/collect-state.sh`：单次采集四层相关原始状态（时间/版本/Mutter 托管/代理属性/orientation-lock/IIO 原始值/指针设备/认领失败日志）。
 - `scripts/probe-state.py`：输出单次状态 JSON，或 `--watch --interval 1 --out <jsonl>` 连续记录（T 系列取证）。
-- `scripts/check.sh`：`metadata.json` 校验（含 `settings-schema`）+ `glib-compile-schemas --strict --dry-run schemas` + 所有 `.js` 的 ESM 语法检查 + `bash -n` 全部 shell 脚本 + `gjs -m tests/{healthModel,recovery,privileged}.test.js`。
+- `scripts/check.sh`：`metadata.json` 校验（含 `settings-schema`）+ `glib-compile-schemas --strict --dry-run schemas` + 所有 `.js` 的 ESM 语法检查 + `bash -n` 全部 shell 脚本 + `gjs -m tests/{healthModel,recovery,privileged,touchpadProbe}.test.js`。
 - `scripts/install-privileged.sh`：安装/卸载/检查受限 Polkit 规则（安装与卸载需 sudo）。
-- `scripts/install-hid-bpf.sh` + `scripts/hid-bpf/0090-Surface-TypeCover-Touchpad.bpf.c`：KI-1 HID-BPF 修复的安装/检查/卸载（安装需 sudo + dnf 依赖 `udev-hid-bpf clang bpftool libbpf-devel`）。
+- `scripts/install-hid-bpf.sh` + `scripts/hid-bpf/0090-Surface-TypeCover-Touchpad.bpf.c`：KI-1 HID-BPF 修复的安装/检查/卸载（安装需 sudo + dnf 依赖 `udev-hid-bpf clang bpftool libbpf-devel`）。只屏蔽 Report 7/16（`0x60`/`0x57`/`0x58`），保留 Report 8 Input Mode（`0x52`）——屏蔽 Input Mode 会使触摸板停在单指指针模式（baseline §17）。`--check` 退化判据：偏移 578 = `0x00`。
 
 ## 源码锚点
 

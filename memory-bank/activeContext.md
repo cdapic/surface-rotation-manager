@@ -37,7 +37,7 @@
 3. 可选补验：真机复现 B 闸门（锁屏 + 挂起/唤醒）以实测 V0.3 F-2.9 `success` 路径（当前由单测覆盖）。
 4. 顶栏图标位置设置已部署并在用户会话实测（2026-12-28，F-3.6）：`panel-position=left` 写入，重登后加载正常（`docs/00-baseline.md` §16）；残余复核为锁屏/解锁重建与动作剩余次数。
 5. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；KI-1 HID-BPF 已安装生效（`install-hid-bpf.sh --check` 可查）。当前 T-4 后为拔盖态（`touch_mode=true`/`managed=true`），用户可插回。
-5. KI-1 触控板 HID-BPF 修复已安装并生效（2026-12-25 00:48）：`udev-hid-bpf 2.2.0` + `scripts/install-hid-bpf.sh` 产物；当前设备 `0003:045E:09B5.003C` 的 614 字节报告描述符偏移 530/578/597/599 已清零（BPF 生效）。观察期：冷启动/重登/挂起/热插拔稳定性与手势；`sudo ./scripts/install-hid-bpf.sh --check` 复查，`--uninstall` 回滚。
+5. KI-1 触控板 HID-BPF 修复 2026-12-31 修正：屏蔽清单去掉 Report 8 Input Mode（`0x52`），只保留 Report 7/16（`0x60`/`0x57`/`0x58`）——屏蔽 Input Mode 会让 `hid-multitouch` 无法切到多点触控模式（仅单指）。已重新编译安装（`install-hid-bpf.sh`）；接入后 `sudo ./scripts/install-hid-bpf.sh --check` 应显示 530=0x00 / 578=0x52 / 597=0x00 / 599=0x00。观察期：`SET_REPORT(8)` 是否回归卡 ep0（死键/挂起 10 s）。见 `docs/00-baseline.md` §17、`docs/05-known-issues.md`。
 
 ## 收尾时系统状态（2026-12-24 15:58）
 
@@ -72,11 +72,13 @@
 - `diagnostics.js`：纯文本诊断（版本/四层/代理/IIO buffer/认领失败/指针设备/受限 Polkit 规则安装状态）。
 - `privileged.js`：唯一提权出口；system bus `org.freedesktop.systemd1.Manager.RestartUnit('iio-sensor-proxy.service','replace')`，参数写死；错误分类 denied/no-unit/timeout/error/no-bus。
 - `recovery.js`：新增 `restartSensorProxy()`（前置状态集 {DEGRADED_CLAIM, BROKEN_SENSOR, DEGRADED_UNKNOWN}；总线名监视确认重启 ≤12 s；有界稳定轮询 500 ms×10；success/partial/failure 判定）；`_limitSkip` 为两恢复动作共享次数/冷却。
-- `indicator.js`：`enable(box = 'right')` 按传入位置调用 `Main.panel.addToStatusArea`；「重启传感器代理」项与按动作剩余次数（`updateRemaining(action, remaining)`）。
+- `indicator.js`：`enable(box = 'right')` 按传入位置调用 `Main.panel.addToStatusArea`；「重启传感器代理」项与按动作剩余次数（`updateRemaining(action, remaining)`）；触摸板退化时显示提示行「触摸板：多点触控退化（仅单指）」+「复制触摸板修复命令」（`refresh(snapshot, health, touchpad)`）。
+- `probes/touchpadProbe.js`：只读 sysfs 报告描述符偏移 578（`0x00` 退化 / `0x52` 正常 / 无 614 字节设备 `absent`）；`classifyTouchpadDescriptor`、`buildTouchpadFixCommand` 纯函数 + 可注入 `probe()`。
+- `diagnostics.js`：报告末尾加 `触摸板:` 节（state，退化时含 hidId 与修复命令）。
 - `extension.js`：`_extensionSettings = this.getSettings()`（与方向锁 `_settings` 分开）；监听 `changed::panel-position`，先 disable 旧 indicator 再重建并恢复快照/剩余次数；`disable()` 断开设置信号并置空。装配 `PrivilegedActions` 与 `onRestartSensorProxy`；`_updateRemaining()` 刷新两动作次数。
 - `prefs.js` + `schemas/`：顶栏图标位置设置（左侧/右侧，默认右侧），选择即写入生效；`metadata.json` 含 `settings-schema`；编译产物 `gschemas.compiled` 已 gitignore。
 - `scripts/install-privileged.sh`：安装/卸载/检查受限 Polkit 规则（需管理员）。
-- `tests/healthModel.test.js` 41 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 27 项；`scripts/check.sh` 通过。
+- `tests/healthModel.test.js` 41 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 27 项；`tests/touchpadProbe.test.js` 28 项；`scripts/check.sh` 通过。
 - git 已初始化（分支 `main`）。
 
 ## 约束提醒
@@ -88,5 +90,5 @@
 
 ## 已知问题
 
-- **KI-1**（`docs/05-known-issues.md`）：插盖睡眠唤醒后触控板失效、键盘正常，重插 Type Cover 恢复；内核日志 `usbhid 1-7:1.3: suspend error -5` / `hid-multitouch ... usb_submit_urb(ctrl) failed: -1`。T-6 反复插拔期间第二次出现，本次无 `usbhid` 报错，seat/sysfs 仍列出 Touchpad，原因待查；后续评估是否顺带提示/解决。
+- **KI-1**（`docs/05-known-issues.md`）：插盖睡眠唤醒后触控板失效、键盘正常，重插 Type Cover 恢复；内核日志 `usbhid 1-7:1.3: suspend error -5` / `hid-multitouch ... usb_submit_urb(ctrl) failed: -1`。T-6 反复插拔期间第二次出现，本次无 `usbhid` 报错，seat/sysfs 仍列出 Touchpad，原因待查；后续评估是否顺带提示/解决。2026-12-31 第四次：单指可用、双指/三指失效，根因=BPF 屏蔽 Input Mode，已修（baseline §17）；扩展加旁路探测 + 复制修复命令。
 - IIO 设备索引不固定（本次启动 `accel_3d` = `iio:device1`），按 `name` 匹配。

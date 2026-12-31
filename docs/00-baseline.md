@@ -621,3 +621,24 @@ function rotate_to(transform) {
 - 重登加载：`journalctl -b _COMM=gnome-shell`（PID 95094）16:05:55 `[surface-rotation-manager] enabled` 与状态探测行；无 `extension settings unavailable`、无 JS ERROR。
 - 用户确认顶栏位置设置可用。
 - 限制：未逐项记录锁屏/解锁重建与动作剩余次数复核结果。
+
+---
+
+## 17. 触摸板多点触控退化与 HID-BPF 修正（2026-12-31，已验证）
+
+**事实**：
+
+| 事实 | 证据 |
+|---|---|
+| Type Cover 在位时只支持单指指针（双指滚动、三指手势失效）的状态可由报告描述符判定 | sysfs `/sys/bus/hid/devices/0003:045E:09B5.000F/report_descriptor` 614 字节，偏移 530/578/597/599 = `0x00/0x00/0x00/0x00`；同设备 `ID_INPUT_TOUCHPAD=1`、event13 在位；`udevadm info` 无障碍读取（0444） |
+| 根因：Input Mode 特征 usage (`0x52`) 被 BPF 屏蔽，`hid-multitouch` 无法把设备切到多点触控模式 | kernel `drivers/hid/hid-multitouch.c` `mt_need_to_apply_feature()`：`HID_DG_INPUTMODE` 字段不存在 → `inputmode_found` 恒 false → `mt_set_modes()` 不发 `SET_REPORT`；现象与源码一致（pointer 可用、multitouch 消失） |
+| rebind `hid-multitouch` 单独无效；卸 BPF + rebind 立即恢复 | 11:27:56 rebind（新 input57/58，无报错）后用户确认仍单指；11:29:22 `udev-hid-bpf remove` + unbind/bind 后描述符 `0x60/0x52/0x57/0x58`，用户确认双指与三指手势恢复 |
+| 挂起/唤醒不是本次退化的必要触发 | 12-29 16:06 挂起 → 12-31 11:14 唤醒（`usb 1-7: reset full-speed USB device`）、11:14:57 拔出、11:15:22 重插；该次启动无 `usb_submit_urb(ctrl) failed` / `usbhid suspend error -5` |
+| 修正后的 BPF：只屏蔽 Report 7 (`0x60`) 与 Report 16 (`0x57`/`0x58`)，保留 Report 8 (`0x52`) | `scripts/hid-bpf/0090-Surface-TypeCover-Touchpad.bpf.c`；`install-hid-bpf.sh` 重新编译安装（12:36:51，安装时 Type Cover 未连接，接入后由 udev 附加） |
+| 扩展旁路探测与提示 | `lib/probes/touchpadProbe.js`：偏移 578 `0x00` → `degraded`、`0x52` → `ok`、无 614 字节设备 → `absent`；退化时菜单两行 + 复制修复命令；`tests/touchpadProbe.test.js` 28 项；`scripts/check.sh` 通过 |
+
+**待验证**（不得当结论引用）：
+
+- 保留 Input Mode 后，open/close/suspend 的 `SET_REPORT(8)` 是否重新触发 ep0 卡死（死键、挂起 10 s、Caps Lock LED 失效）；回归则改 DKMS 路线（`mt_set_modes` 仅 probe 设 Input Mode）。
+- 修正后 BPF 在 `--check` 中的实机状态（接入 Type Cover 后 `530=0x00, 578=0x52, 597=0x00, 599=0x00`）与扩展菜单两项在用户会话重登后的显示。
+

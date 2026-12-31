@@ -7,6 +7,7 @@ import {computeHealth} from './lib/healthModel.js';
 import {SensorProbe} from './lib/probes/sensorProbe.js';
 import {MutterProbe} from './lib/probes/mutterProbe.js';
 import {PolicyProbe} from './lib/probes/policyProbe.js';
+import {TouchpadProbe} from './lib/probes/touchpadProbe.js';
 import {DiagnosticsCollector} from './lib/diagnostics.js';
 import {RecoveryController} from './lib/recovery.js';
 import {PrivilegedActions} from './lib/privileged.js';
@@ -22,6 +23,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._refreshAgain = false;
         this._lastHealthState = null;
         this._snapshot = null;
+        this._touchpad = null;
         this._timerId = 0;
         this._idleId = 0;
         this._sleepSignalId = 0;
@@ -44,6 +46,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
         }
         this._sensorProbe = new SensorProbe({onChange: () => this._scheduleRefresh()});
         this._mutterProbe = new MutterProbe({onChange: () => this._scheduleRefresh()});
+        this._touchpadProbe = new TouchpadProbe();
         this._policyProbe = new PolicyProbe({
             seat: this._seat,
             settings: this._settings,
@@ -114,11 +117,13 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._sensorProbe = null;
         this._mutterProbe = null;
         this._policyProbe = null;
+        this._touchpadProbe = null;
         this._indicator = null;
         this._diagnostics = null;
         this._settings = null;
         this._extensionSettings = null;
         this._snapshot = null;
+        this._touchpad = null;
         this._seat = null;
         this._lastHealthState = null;
         this._panelPositionSignalId = 0;
@@ -136,6 +141,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._indicator = new Indicator({
             onOpen: () => this._refresh('menu-open'),
             onCopyDiagnostics: () => this._copyDiagnostics(),
+            onCopyTouchpadFix: command => this._copyTouchpadFix(command),
             onSetAutoRotate: enabled => this._runAction(() => this._recovery?.setAutoRotate(enabled)),
             onReclaimAccelerometer: () => this._runAction(() => this._recovery?.reclaimAccelerometer()),
             onRestartSensorProxy: () => this._runAction(() => this._recovery?.restartSensorProxy()),
@@ -143,7 +149,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._indicator.enable(this._getPanelPosition());
         if (this._snapshot) {
             const health = computeHealth(this._snapshot);
-            this._indicator.refresh(this._snapshot, health);
+            this._indicator.refresh(this._snapshot, health, this._touchpad);
         }
         this._updateRemaining();
     }
@@ -203,7 +209,10 @@ export default class SurfaceRotationManagerExtension extends Extension {
     }
 
     async _probeSnapshot() {
-        const sensorResult = await this._sensorProbe.probe();
+        const [sensorResult, touchpadResult] = await Promise.all([
+            this._sensorProbe.probe(),
+            this._touchpadProbe.probe(),
+        ]);
         const mutterResult = this._mutterProbe.probe();
         const policyResult = this._policyProbe.probe();
         return {
@@ -211,6 +220,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
             sensor: sensorResult.sensor,
             mutter: mutterResult,
             policy: policyResult,
+            touchpad: touchpadResult,
         };
     }
 
@@ -239,6 +249,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
                     sensor: previous.sensor ?? {state: 'unknown', value: null, ageMs: null},
                     mutter: previous.mutter ?? {state: 'unknown'},
                     policy: previous.policy ?? {state: 'unknown', lock: null, touchMode: null},
+                    touchpad: previous.touchpad ?? {state: 'unknown', hidId: null, command: null},
                     probeError: true,
                 };
                 this._applySnapshot(snapshot, reason);
@@ -254,8 +265,9 @@ export default class SurfaceRotationManagerExtension extends Extension {
 
     _applySnapshot(snapshot, reason) {
         this._snapshot = snapshot;
+        this._touchpad = snapshot.touchpad ?? null;
         const health = computeHealth(snapshot);
-        this._indicator.refresh(snapshot, health);
+        this._indicator.refresh(snapshot, health, this._touchpad);
         this._updateRemaining();
         if (health.state !== this._lastHealthState) {
             const summary = [
@@ -322,6 +334,16 @@ export default class SurfaceRotationManagerExtension extends Extension {
             if (!this._destroyed)
                 this._indicator.showCopyResult(false, e.message);
         }
+    }
+
+    _copyTouchpadFix(command = null) {
+        if (this._destroyed)
+            return;
+        const fix = command ?? this._snapshot?.touchpad?.command ?? null;
+        if (!fix)
+            return;
+        this._indicator.copyToClipboard(fix);
+        this._indicator.showTouchpadFixCopied();
     }
 
     _getPointerDevices() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 安装/检查/移除 HID-BPF 修复（KI-1）：屏蔽 Type Cover (045e:09b5) 触摸板报告描述符中的 4 个
-# mode-set usage，阻止 hid-multitouch 的 mt_set_modes() 经 ep0 发 SET_REPORT 卡住（linux-surface#2382）。
+# 安装/检查/移除 HID-BPF 修复（KI-1）：屏蔽 Type Cover (045e:09b5) 触摸板报告描述符中 Report 7/16 的
+# 3 个 mode-set usage（0x60、0x57、0x58），阻止 hid-multitouch 的 mt_set_modes() 经 ep0 发 SET_REPORT 卡住
+# （linux-surface#2382）。Input Mode (0x52) 有意保留：hid-multitouch 需要该特征 usage 才能进入多点触控模式。
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -130,7 +131,7 @@ check_fix() {
     python3 - <<'PY'
 import glob
 want = {530: 0x60, 578: 0x52, 597: 0x57, 599: 0x58}
-zeroed = {530: 0x00, 578: 0x00, 597: 0x00, 599: 0x00}
+applied = {530: 0x00, 578: 0x52, 597: 0x00, 599: 0x00}
 found = False
 for p in sorted(glob.glob('/sys/bus/hid/devices/0003:045E:09B5.*/report_descriptor')):
     try:
@@ -140,13 +141,16 @@ for p in sorted(glob.glob('/sys/bus/hid/devices/0003:045E:09B5.*/report_descript
     if len(d) != 614:
         continue
     found = True
-    vals = {i: d[i] for i in want}
-    if vals == zeroed:
-        state = '已生效（4 个 mode-set usage 已清零）'
+    vals = {i: d[i] for i in (530, 578, 597, 599)}
+    detail = ' '.join(f'{i}={hex(v)}' for i, v in vals.items())
+    if vals == applied:
+        state = '已生效'
     elif vals == want:
-        state = '未生效（仍是原始描述符）'
+        state = '未生效（原始描述符）'
+    elif vals[578] == 0x00:
+        state = '退化（578=0x00，Input Mode 被屏蔽，仅单指）'
     else:
-        state = f'未知（{ {i: hex(v) for i, v in vals.items()} }）'
+        state = f'未知（{detail}）'
     print(f"  {p.split('/')[-2]}: {state}")
 if not found:
     print('  （未找到 614 字节触摸板接口）')

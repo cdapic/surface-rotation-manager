@@ -85,7 +85,7 @@ panel_orientation_managed = touch_mode && has_accelerometer && builtin_monitor
 状态机          ✅ 已完成（03-state-machine.md）
 测试计划        ✅ 已完成（04-test-plan.md）
 台架实验        ✅ T-0 / T-1 / T-2 / T-4 / T-5 / T-6 已完成（00-baseline.md §9–§12、§14–§15）；V0.4 前置条件具备
-编码            ✅ V0.1/V0.2/V0.3 验收通过；顶栏图标位置设置已实现并通过用户会话实测（F-3.6，2026-12-28）
+编码            ✅ V0.1/V0.2/V0.3 验收通过；顶栏图标位置设置已实现并通过用户会话实测（F-3.6，2026-12-28）；KI-1 触摸板退化旁路提示与 HID-BPF 修正（2026-12-31，00-baseline §17）
 ```
 
 ---

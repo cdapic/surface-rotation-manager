@@ -92,6 +92,7 @@ sudo ./scripts/install-privileged.sh --uninstall  # 移除
 - **重新认领加速度计**用于 `S_DEGRADED_CLAIM` 状态：尝试让 Mutter 重新认领加速度计。结果为 `success`、`partial`、`failure` 或 `skipped`，原因和建议显示在结果行。
 - **重启传感器代理**用于 `S_DEGRADED_CLAIM`、`S_BROKEN_SENSOR`、`S_DEGRADED_UNKNOWN`：请求 systemd 重启代理，等待代理重新出现后重新探测（最长约 5 s 轮询）；健康、A 闸门限制、无硬件时直接 `skipped`。
 - **复制诊断报告**把当前状态、日志摘要和设备信息复制到剪贴板。
+- 菜单里的触摸板提示只在 Type Cover 触摸板退化时出现：「触摸板：多点触控退化（仅单指）」提示行 + 「复制触摸板修复命令」项，复制一条终端命令（移除 HID-BPF 附加并重绑 `hid-multitouch`）用于恢复双指/三指手势；该项不做任何提权或自动执行。
 - 动作结果行用中文状态标签展示前后态，原因与建议各占一行；技术细节留在诊断报告。
 
 恢复动作的次数与冷却：
@@ -114,7 +115,7 @@ sudo ./scripts/install-privileged.sh --uninstall  # 移除
 
 - 插着 Type Cover 时属于 A 闸门限制（`S_LIMITED_BY_POLICY`），重新认领会返回 `partial`；原生自动旋转需要拔掉 Type Cover。要绕过这一限制需要自建 SensorProxy 认领与方向管理（规划中的 V0.4）。
 - 认领失败恢复只针对 B 闸门；若传感器无数据、硬件缺失或代理异常，需要查看诊断报告或参考 [docs/05-known-issues.md](docs/05-known-issues.md)。
-- 睡眠唤醒后可能出现 Type Cover 触控板失效（`usbhid` suspend error），这是已知设备问题，与本扩展无关，重插盖可恢复；见 `docs/05-known-issues.md` 的 KI-1。
+- 睡眠唤醒后可能出现 Type Cover 触控板失效（`usbhid` suspend error），这是已知设备问题，与本扩展无关，重插盖可恢复；见 `docs/05-known-issues.md` 的 KI-1。触摸板只支持单指指针（双指滚动、三指手势失效）时，菜单会给出「复制触摸板修复命令」。
 
 ## 项目结构
 
@@ -133,6 +134,7 @@ lib/
     sensorProbe.js    SensorProxy 与 IIO 状态只读探测
     mutterProbe.js    Mutter 面板方向托管状态探测
     policyProbe.js    orientation-lock 与 touch-mode 探测
+    touchpadProbe.js  Type Cover 触摸板描述符退化旁路探测
 scripts/
   check.sh            元数据/schema/语法/单元测试检查
   collect-state.sh    单次完整状态采集
