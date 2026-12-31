@@ -218,6 +218,30 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 | F-5.4 | 长时间运行 | 24 h 无内存增长、无卡顿 |
 | F-5.5 | 锁屏/解锁 | `session-modes` 正确声明，锁屏时不误报 |
 
+### F-6 路线 B（V0.4）
+
+验收分三层：单测（自动）、隔离 headless（自动）、真机（需用户动手）。
+
+| # | 用例 | 期望 | 状态 |
+|---|---|---|---|
+| F-6.1 | 方向映射 | `orientationToTransform`：`normal→0`、`left-up→1`、`bottom-up→2`、`right-up→3`、未知→`null` | 单测通过（RB-1） |
+| F-6.2 | 激活条件矩阵 | `shouldActivate` 六条件逐条不满足 → 不激活并给对应 `reason` | 单测通过（RB-2 / RB-10） |
+| F-6.3 | v2→旧布局 | `buildTemporaryRotation` 单屏重建字段正确；多逻辑显示器返回 `multi-monitor`；无 `is-current` 回退第一 mode；非法 transform 拒绝 | 单测通过（RB-9） |
+| F-6.4 | 激活不重复 apply | 目标 transform 等于当前 transform → 不发 `ApplyMonitorsConfig`，`active` 且 `appliedTransform` 正确 | 单测通过（RB-3） |
+| F-6.5 | 激活 / 方向跟随 | 激活时 apply 一次；方向事件 `left-up→normal` 依次 apply 1、0；相同 transform 不重复 apply | 单测通过（RB-4 / RB-5） |
+| F-6.6 | 停用顺序 | 条件失效 / 锁屏 / `disable()`：先 apply 还原 baseline，再 `ReleaseAccelerometer`；还原失败不抛出 | 单测通过（RB-6 / RB-7） |
+| F-6.7 | 失败上限 | claim / apply 连续失败 3 次 → `stoppedReason='failure-limit'`，后续 `update` 不再尝试 | 单测通过（RB-8） |
+| F-6.8 | 隔离 headless | 扩展加载 ACTIVE、无 JS 错误；路线 B 状态可见；未触碰真实会话 | 见 `experiments/V0.4-headless/results.md` |
+| F-6.9 | 真机：插盖旋转 | Type Cover 在位、自动旋转开启 → 旋转平板，屏幕按方向旋转 | 待真机 |
+| F-6.10 | 真机：触摸坐标跟随 | 旋转后触摸位置与屏幕内容对应 | 待真机 |
+| F-6.11 | 真机：锁屏/解锁 | 锁屏时路线 B 停用并释放、transform 还原；解锁后重新接管 | 待真机 |
+| F-6.12 | 真机：拔盖让位 | 拔盖后 Mutter 接管，路线 B 停用并还原，不双旋转 | 待真机 |
+| F-6.13 | 真机：方向锁定 | 菜单「自动旋转」关闭 → 停用并还原；重新打开 → 接管 | 待真机 |
+| F-6.14 | 真机：不写 `monitors.xml` | 全流程 `~/.config/monitors.xml` 不创建 / 哈希不变 | 待真机 |
+| F-6.15 | 多显示器 | 接外接屏时路线 B 不启用，菜单显示「未启用（多显示器未启用）」 | 待真机（有条件时） |
+| F-6.16 | 真机：菜单与诊断呈现 | 诊断详情出现「路线 B」行；A 闸门接管时标题含「（路线 B 接管）」、引导句为接管说明；诊断报告含「路线 B:」节 | 待真机目视 |
+| F-6.17 | T-4.2（可选补验） | B 闸门态下独立 sender 认领能读方向并 apply 临时旋转 | 待真机，脚本 `experiments/T-4/t42-bgate-client.js` |
+
 ---
 
 ## 3. 兼容性测试矩阵
@@ -295,7 +319,7 @@ echo "  count=$(journalctl -b --no-pager 2>/dev/null | grep -c 'Failed to claim 
 | **V0.1**（状态监控） | F-1、F-3.1/F-3.2/F-3.4、F-4.1、F-5.1/F-5.5；方向锁定状态查看 | 只读探测（仅复制诊断时写剪贴板） |
 | **V0.2**（安全恢复） | F-2.1–F-2.6、F-3.3/F-3.5、F-5.2；方向锁定切换 | 核心价值 |
 | **V0.3**（代理重启） | F-2.7–F-2.10、T-2 结论落地 | 需 T-2 支撑；受限 Polkit 规则一次性安装 |
-| **V0.4**（路线 B） | T-4、T-5、F 系列 + 插盖状态下旋转 | 需 T-4 支撑 |
+| **V0.4**（路线 B） | F-6.1–F-6.17（单测/headless 已完成部分 + 真机项）；F 系列回归 | 前置 T-4/T-5 已验证；真机项待用户 |
 
 ---
 

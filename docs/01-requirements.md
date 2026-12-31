@@ -97,8 +97,22 @@ GNOME 51 快速设置里的 "Auto Rotate" 开关可见性绑定
 
 | 版本 | 目标 |
 |---|---|
-| V0.4 | 路线 B：扩展自建 SensorProxy 认领 + 自管方向，**Type Cover 插着也能自动旋转** |
+| V0.4 | 路线 B：扩展自建 SensorProxy 认领 + 自管方向，**Type Cover 插着也能自动旋转**（需求见 §4.4） |
 | V1.0 | 完整平板旋转管理器：旋转策略（角度阈值、方向过滤）、多显示器、跨设备同步 |
+
+### 4.4 V0.4 路线 B（本期）
+
+| # | 需求 |
+|---|---|
+| B1 | 激活条件（全部满足）：会话为 `user`、非锁屏、健康态非 `S_BROKEN_HARDWARE` / `S_BROKEN_SENSOR`、`PanelOrientationManaged=false`、`orientation-lock=false`、`touch-mode=false`（A 闸门态） |
+| B2 | 激活时以独立 sender 向 `net.hadess.SensorProxy` 认领加速度计，读取 `AccelerometerOrientation`，按 `normal→0`、`left-up→1`、`bottom-up→2`、`right-up→3` 映射调用 Mutter `ApplyMonitorsConfig(method=1 temporary)` |
+| B3 | 方向变化跟随旋转；与当前 transform 相同不重复 apply；激活时 transform 已等于目标值也不发 apply |
+| B4 | 停用（条件不再满足、锁屏、`disable()`）：先还原激活前的 baseline transform，再 `ReleaseAccelerometer`；还原失败只记录不抛出 |
+| B5 | 失败（认领 / 读状态 / apply）不立即重试；同会话连续失败 3 次后本会话停用路线 B 并记录原因 |
+| B6 | 仅单逻辑显示器生效；多逻辑显示器（外接屏）不启用，诊断/菜单显示「多显示器未启用」 |
+| B7 | 不新增开关：菜单里的「自动旋转」开关写 `orientation-lock`，锁定即同时停用路线 B（用户意图最终裁决） |
+| B8 | 不改六态健康模型（状态只由四层探测推导）；不改写 `monitors.xml`；不持久化 transform；不引入轮询定时器 |
+| B9 | 菜单「诊断详情」新增「路线 B」行（`原生` / `接管中` / `未启用（原因）`）；路线 B 在 A 闸门态接管时，状态结论与图标改为接管语义，不再引导用户拔 Type Cover；诊断报告增加「路线 B:」段 |
 
 ---
 

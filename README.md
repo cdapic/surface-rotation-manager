@@ -25,6 +25,7 @@ GNOME 自带界面的问题在于两者表现相同：快速设置里的 Auto Ro
 - **顶栏状态图标**：用不同图标区分正常、策略限制、认领失败、传感器异常、硬件缺失、状态未知。
 - **下拉菜单**：状态图标 + 状态结论 + 一句动作引导，四层指标与方向锁定收在「诊断详情」子菜单，另有最近一次动作结果。
 - **自动旋转开关**：切换 `orientation-lock`，即 GNOME 的自动旋转锁定设置。
+- **路线 B（V0.4）**：插着 Type Cover（A 闸门限制）时，扩展自行认领加速度计并按方向用临时配置旋转内建屏——「自动旋转」开关保持开启即可，不需要额外开关；锁屏、拔盖交给 Mutter、或多显示器时不启用。
 - **重新认领加速度计**：短暂翻转并还原 `orientation-lock`，触发 Mutter 重新 Claim 加速度计；保留用户原始锁定状态，失败自动回滚。
 - **重启传感器代理**：经受限 Polkit 规则调用 systemd `RestartUnit` 重启 `iio-sensor-proxy.service`，用于认领失败卡死或传感器无数据；不用 `pkexec`、不弹密码，有界等待重连并验证结果。
 - **诊断报告**：一键复制纯文本报告，包含版本、journal 认领失败记录、四层状态、SensorProxy 属性、IIO buffer 和指针设备。
@@ -104,7 +105,7 @@ sudo ./scripts/install-privileged.sh --uninstall  # 移除
 
 ## 安全边界
 
-- 探测只读：不 Claim / Release 传感器，不发送模拟输入。
+- 探测只读：不 Claim / Release 传感器，不发送模拟输入。唯一例外是路线 B 控制器：只在 A 闸门态激活期间认领，停用/锁屏/卸载时先还原屏幕朝向再释放。
 - 不自动恢复、不自动重试、不循环重启服务。
 - 不修改 `monitors.xml`，不写持久状态。
 - 不修改内核、Mutter 或系统配置。
@@ -113,7 +114,7 @@ sudo ./scripts/install-privileged.sh --uninstall  # 移除
 
 ## 已知限制
 
-- 插着 Type Cover 时属于 A 闸门限制（`S_LIMITED_BY_POLICY`），重新认领会返回 `partial`；原生自动旋转需要拔掉 Type Cover。要绕过这一限制需要自建 SensorProxy 认领与方向管理（规划中的 V0.4）。
+- 插着 Type Cover 时原生自动旋转受 A 闸门限制（`S_LIMITED_BY_POLICY`）；V0.4 路线 B 会在满足条件时接管旋转（`touch-mode=false`、Mutter 未托管、未锁定、会话未锁屏）。路线 B 目前只在单逻辑显示器下启用：接外接屏时不会旋转，菜单与诊断报告显示「多显示器未启用」。
 - 认领失败恢复只针对 B 闸门；若传感器无数据、硬件缺失或代理异常，需要查看诊断报告或参考 [docs/05-known-issues.md](docs/05-known-issues.md)。
 - 睡眠唤醒后可能出现 Type Cover 触控板失效（`usbhid` suspend error），这是已知设备问题，与本扩展无关，重插盖可恢复；见 `docs/05-known-issues.md` 的 KI-1。触摸板只支持单指指针（双指滚动、三指手势失效）时，菜单会给出「复制触摸板修复命令」。
 
@@ -128,6 +129,7 @@ lib/
   indicator.js        顶栏图标与下拉菜单
   healthModel.js      四层健康模型、归并、图标与文案
   recovery.js         恢复动作、原值保留、次数与冷却
+  rotationController.js  路线 B：自建认领 + 方向映射 + ApplyMonitorsConfig(temporary)
   diagnostics.js      诊断报告文本生成
   privileged.js       受限提权出口（systemd RestartUnit，Polkit 规则限定单 unit）
   probes/

@@ -642,3 +642,44 @@ function rotate_to(transform) {
 - 保留 Input Mode 后，open/close/suspend 的 `SET_REPORT(8)` 是否重新触发 ep0 卡死（死键、挂起 10 s、Caps Lock LED 失效）；回归则改 DKMS 路线（`mt_set_modes` 仅 probe 设 Input Mode）。
 - 修正后 BPF 在 `--check` 中的实机状态（接入 Type Cover 后 `530=0x00, 578=0x52, 597=0x00, 599=0x00`）与扩展菜单两项在用户会话重登后的显示。
 
+---
+
+## 18. V0.4 路线 B 实现与隔离 headless 验证（2026-12-31）
+
+### 18.1 实现（已验证）
+
+| 事实 | 证据 |
+|---|---|
+| 路线 B 控制器模块 | `lib/rotationController.js`：`orientationToTransform`（`normal→0/left-up→1/bottom-up→2/right-up→3`）、`shouldActivate`、`buildTemporaryRotation`（v2→旧布局，仅单逻辑显示器）、注入式 `RotationController`（唯一 Claim/Release 与 `ApplyMonitorsConfig` 出口，串行 Promise 队列，无定时器） |
+| 接入 | `extension.js` `_rotationInput` / `_updateRotationController`（每次探测刷新后调用，`Main.sessionMode` `updated` 重评）、`disable()` 调 `destroy()`；`indicator.js` 诊断详情「路线 B」行与接管文案/图标；`diagnostics.js` 追加「路线 B:」节 |
+| 单测 | `tests/rotationController.test.js` 129 项；`./scripts/check.sh` 全绿（healthModel 64 / recovery 226 / privileged 31 / touchpadProbe 28 / rotationController 129）；Claude Code transcript `c566baa0-7326-48cf-ac13-f8c36653da27` 中核到实际执行输出 |
+| 激活时同 transform 不 apply | `_activate()` 当 `orientationToTransform(orientation) === 当前 logical transform` 时跳过 `ApplyMonitorsConfig`（避免无谓 modeset），`appliedTransform=当前值` |
+
+### 18.2 隔离 headless 验证（已验证）
+
+方法：`dbus-run-session` + 临时 XDG 目录 + `GSETTINGS_BACKEND=keyfile` + 私有 system bus（`DBUS_SYSTEM_BUS_ADDRESS` 指向自建 `dbus-daemon`）+ mock `net.hadess.SensorProxy` + `gnome-shell --headless --wayland --wayland-display=srm-v04 --virtual-monitor 1280x800`；不触碰真实会话、已安装扩展副本、真实代理与 `~/.config/monitors.xml`。记录见 `experiments/V0.4-headless/results.md`。
+
+| 场景 | 结果 | 证据（headless 日志） |
+|---|---|---|
+| user 模式加载 | 通过 | 扩展 `lookupState:"ACTIVE"`、`lookupError:""`；日志 `[surface-rotation-manager] enabled` |
+| A 闸门态激活与认领 | 通过 | headless 本身 `touchMode=false`、`mutter=unmanaged`、`policy=blocked-by-touch-mode`、`S_LIMITED_BY_POLICY`；`rotationStatus: active:true, claimed:true, baseline:0, appliedTransform:0`；mock `CLAIM` 计数递增 |
+| 方向事件 → temporary 旋转 | 通过 | mock 方向 `normal→left-up` 发 `PropertiesChanged`；`appliedTransform:1`；`gdbus GetCurrentState` 逻辑显示器 `transform=1` |
+| 不写 `monitors.xml` | 通过 | 隔离 `$XDG_CONFIG_HOME/monitors.xml` 与真实 `/home/dingan/.config/monitors.xml` 全程不存在 |
+| 锁屏（push `unlock-dialog`） | 通过 | 扩展停用；`saved rotationStatus: active:false, claimed:false, reason:"destroyed", appliedTransform:0`；mock `RELEASE`；transform 还原 `0` |
+| 解锁恢复接管 | 通过 | 回到 `user` 模式后重新 `ACTIVE`，`appliedTransform:1`，transform 回到 `1` |
+| `disableExtension` | 通过 | `lookupState:"INACTIVE"`；mock `RELEASE`；transform 还原 `0`；无残留 headless/mock/dbus 进程，隔离 runtime 无 wayland socket |
+
+独立复验：Hermes 用同一 harness 重跑（`dbus-run-session -- bash /tmp/srm-v04-harness/run-full.sh`，16:13）得到相同状态序列与 transform `0→1→0→1→0`。
+
+**未覆盖**：多逻辑显示器（headless 只有单虚拟显示器 `Meta-0`，仅单测覆盖拒绝路径）；真实 `iio-sensor-proxy`/加速度计方向变化；触摸坐标跟随；真实锁屏界面与睡眠唤醒。
+
+### 18.3 待真机验证（不得当结论引用）
+
+- 真机插盖旋转（Type Cover 在位、`自动旋转` 开启 → 旋转平板，屏幕跟随）与触摸坐标对应。
+- 真机锁屏/解锁：路线 B 停用、release、transform 还原；解锁后重新接管。
+- 真机拔盖：Mutter 接管，路线 B 停用还原，无双旋转。
+- 真机方向锁定开关（菜单「自动旋转」）停用/恢复路线 B。
+- 真机 `~/.config/monitors.xml` 不创建；外接屏时「未启用（多显示器未启用）」。
+- 真机菜单呈现：诊断详情「路线 B」行、A 闸门接管时标题「（路线 B 接管）」与接管引导句、诊断报告「路线 B:」节。
+- 可选 T-4.2：B 闸门态下独立 sender 认领（`experiments/T-4/t42-bgate-client.js`）。
+

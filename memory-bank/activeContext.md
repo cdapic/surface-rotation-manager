@@ -3,8 +3,8 @@
 ## 新会话启动
 
 1. 读 `CLAUDE.md` 与 `memory-bank/progress.md`。
-2. 读 `docs/00-baseline.md` §9–§15（T-0/T-1/T-2/T-4/T-5/T-6 已验证结论）。
-3. V0.1–V0.3 已验收；UI 文案收敛与分层重排已完成；下一步是 V0.4 路线 B（前置 T-4/T-5 已验证）。
+2. 读 `docs/00-baseline.md` §9–§15、§18（T 系列与 V0.4 已验证结论）。
+3. V0.1–V0.3 已验收；V0.4 路线 B 已实现（单测 129 项 + 隔离 headless 通过，`docs/00-baseline.md` §18），已部署用户副本待重登；剩余为真机验收 F-6.9–F-6.17（§18.3）。
 4. 无系统待清理改动；无采样进程；系统无 debug drop-in。
 
 ## 当前阶段
@@ -32,8 +32,8 @@
 
 ## 下一步动作
 
-1. V0.4 路线 B 实现（前置 T-4/T-5 已验证）：设计 `rotationController.js`/类似模块（独立 sender claim + `ApplyMonitorsConfig(temporary)` + orientation-lock 尊重 + disable/锁屏 release/还原），并同步 `docs/01`/`02`/`03`/`04`、`memory-bank`。
-2. 实现前建议补 T-4.2：B 闸门（`S_DEGRADED_CLAIM`）态下扩展认领是否能恢复方向输出（Mutter `is_claimed` 卡死分支）。
+1. V0.4 真机验收（`docs/04-test-plan.md` F-6.9–F-6.17，`docs/00-baseline.md` §18.3）：用户重登加载 V0.4 用户副本后逐项验证插盖旋转/触摸、锁屏解锁、拔盖让位、方向锁定、多显示器、`monitors.xml`、菜单呈现。
+2. 可选补验 T-4.2（B 闸门态下独立 sender 认领，脚本 `experiments/T-4/t42-bgate-client.js`）。
 3. 可选补验：真机复现 B 闸门（锁屏 + 挂起/唤醒）以实测 V0.3 F-2.9 `success` 路径（当前由单测覆盖）。
 4. 顶栏图标位置设置已部署并在用户会话实测（2026-12-28，F-3.6）：`panel-position=left` 写入，重登后加载正常（`docs/00-baseline.md` §16）；残余复核为锁屏/解锁重建与动作剩余次数。
 5. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；KI-1 HID-BPF 已安装生效（`install-hid-bpf.sh --check` 可查）。当前 T-4 后为拔盖态（`touch_mode=true`/`managed=true`），用户可插回。
@@ -78,7 +78,8 @@
 - `extension.js`：`_extensionSettings = this.getSettings()`（与方向锁 `_settings` 分开）；监听 `changed::panel-position`，先 disable 旧 indicator 再重建并恢复快照/剩余次数；`disable()` 断开设置信号并置空。装配 `PrivilegedActions` 与 `onRestartSensorProxy`；`_updateRemaining()` 刷新两动作次数。
 - `prefs.js` + `schemas/`：顶栏图标位置设置（左侧/右侧，默认右侧），选择即写入生效；`metadata.json` 含 `settings-schema`；编译产物 `gschemas.compiled` 已 gitignore。
 - `scripts/install-privileged.sh`：安装/卸载/检查受限 Polkit 规则（需管理员）。
-- `tests/healthModel.test.js` 41 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 27 项；`tests/touchpadProbe.test.js` 28 项；`scripts/check.sh` 通过。
+- `tests/healthModel.test.js` 64 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 31 项；`tests/touchpadProbe.test.js` 28 项；`tests/rotationController.test.js` 129 项；`scripts/check.sh` 通过。
+- `lib/rotationController.js`（V0.4 路线 B）：纯函数 `orientationToTransform` / `shouldActivate` / `buildTemporaryRotation` + 注入式 `RotationController`（唯一 Claim/Release 与 `ApplyMonitorsConfig` 出口，异步，串行 Promise 队列，无定时器）；`extension.js` `_rotationInput` / `_updateRotationController` / `Main.sessionMode` `updated` 监听，`disable()` 调 `destroy()`；`indicator.js` 诊断详情「路线 B」行与接管文案/图标；`diagnostics.js` 追加「路线 B:」节。
 - git 已初始化（分支 `main`）。
 
 ## 约束提醒

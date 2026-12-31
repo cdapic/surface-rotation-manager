@@ -49,6 +49,7 @@ surface-rotation-manager@local/
     │   └── touchpadProbe.js  # Type Cover 触摸板描述符退化旁路探测（不参与健康归并）
     ├── recovery.js           # 恢复动作（含状态保留与回滚）
     ├── privileged.js         # 提权通道（Polkit / systemd）
+    ├── rotationController.js # 路线 B：自建认领 + 方向映射 + ApplyMonitorsConfig(temporary)
     └── diagnostics.js        # 诊断报告生成
 ```
 
@@ -64,6 +65,7 @@ surface-rotation-manager@local/
 | `recovery.js` | 执行恢复动作，含原值保留、次数上限、结果反馈 | 每个动作返回结构化结果；失败必须回滚 |
 | `privileged.js` | 唯一的提权出口 | 仅暴露 `restartSensorProxy()` 一个方法 |
 | `diagnostics.js` | 汇总各层状态 + 关键日志 → 文本报告 | 报告须自包含 |
+| `rotationController.js` | 路线 B：唯一 claim/release 与 `ApplyMonitorsConfig` 出口；纯函数 `orientationToTransform` / `shouldActivate` / `buildTemporaryRotation` + 注入式 `RotationController` | 不与 Mutter 托管同时旋转；只 method=1 temporary；不外写持久状态；不含定时器；`destroy()` 释放信号、还原 transform、release |
 
 `probes/touchpadProbe.js` 是旁路探测：读 sysfs 报告描述符偏移 578 判定 Type Cover 触摸板多点模式（`0x00` 退化 / `0x52` 正常 / 无 614 字节设备未连接），不进入四层归并与恢复状态机；退化时菜单追加不可交互提示行 “触摸板：多点触控退化（仅单指）” 与可点击项 “复制触摸板修复命令”，诊断报告追加 `触摸板:` 节。修复动作由用户粘贴命令在终端执行（root 操作，不走扩展）。
 
@@ -269,19 +271,19 @@ TEMP = !OLD
 
 ---
 
-## 6. 路线 B 预留（V0.4，非本期实现）
+## 6. 路线 B（V0.4，已实现）
 
 ### 6.1 架构位置
 
 ```
-UI 层      同一 indicator，追加菜单项
+UI 层      同一 indicator，诊断详情追加「路线 B」行
    │
-   ├─ 路线 A：Mutter 原生路径（本期，恢复 + 引导）
+   ├─ 路线 A：Mutter 原生路径（恢复 + 引导）
    │
-   └─ 路线 B：自建 RotationController
-              ├─ 自建 SensorProxy（认领 + 收 AccelerometerOrientation）
-              ├─ 方向映射 normal/left-up/bottom-up/right-up
-              └─ ApplyMonitorsConfig(temporary)
+   └─ 路线 B：RotationController（lib/rotationController.js）
+              ├─ 自建 SensorProxy（ClaimAccelerometer / ReleaseAccelerometer + PropertiesChanged 收 AccelerometerOrientation）
+              ├─ 方向映射 normal/left-up/bottom-up/right-up → 0/1/2/3
+              └─ ApplyMonitorsConfig(method=1 temporary)
 ```
 
 ### 6.2 关键约束
@@ -302,6 +304,20 @@ UI 层      同一 indicator，追加菜单项
   `orientation-changed` / `sensor-active`
 - `org.gnome.Mutter.DisplayConfig` 提供 `GetCurrentState` / `ApplyMonitorsConfig`
 - 参考实现 `apebl/gnome-shell-extension-screen-autorotate` 已验证该路线可行
+
+### 6.4 实现（V0.4）
+
+- **模块**：`lib/rotationController.js`，导出 `orientationToTransform`、`shouldActivate`、`buildTemporaryRotation` 与注入式 `RotationController`。
+- **激活判定**（`shouldActivate`）：`sessionMode==='user'`、未锁屏、健康态非 `S_BROKEN_HARDWARE`/`S_BROKEN_SENSOR`、`mutter.managed===false`、`policy.lock===false`、`policy.touchMode===false`（A 闸门）。
+  输入由 `extension.js` 在每次探测快照后组装（`_rotationInput`），并随 `Main.sessionMode` 的 `updated` 信号重评。
+- **激活序列**：`ClaimAccelerometer`（system bus 异步）→ 订阅 `PropertiesChanged` → 读 `AccelerometerOrientation` → `GetCurrentState` → `ApplyMonitorsConfig(serial, 1, 旧布局, properties)`。
+  首次激活记录 `baseline`（当前 logical monitor transform）；激活时目标 transform 等于当前 transform 则不 apply。
+- **方向跟随**：事件驱动（`PropertiesChanged`）；transform 不变不重复 apply。无轮询定时器，重评估只来自既有探测刷新（事件 + 60 s 兜底）。
+- **停用与还原**：条件失效 / 锁屏 / `disable()` 时，若已应用到非 baseline 的 transform 则先 temporary 还原 baseline，再 `ReleaseAccelerometer`；失败只记录 `lastError` 不抛出。
+- **失败策略**：claim / 读状态 / apply 失败记录 `lastError`，不立即重试；连续 3 次失败后本会话停用（`stoppedReason='failure-limit'`），直到重登。
+- **多显示器**：`buildTemporaryRotation` 只在逻辑显示器数为 1 时返回参数；多于 1 返回 `multi-monitor`，控制器停用并释放认领（外接屏旋转语义未定义，保守不启用）。
+- **UI**：`indicator.js` 在诊断详情追加「路线 B」行（`原生` / `接管中` / `未启用（原因）`）；路线 B 接管且健康态为 `S_LIMITED_BY_POLICY` 时，状态标题加「（路线 B 接管）」、图标用 `rotation-allowed-symbolic`，引导句改为「路线 B 已接管，由扩展按方向自行旋转屏幕。」；六态健康模型本身不变。
+- **诊断**：`diagnostics.js` 追加「路线 B:」节（激活、停用原因、连续失败停用、`lastError`、applied transform、baseline）。
 
 ---
 

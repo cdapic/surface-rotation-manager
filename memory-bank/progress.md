@@ -40,9 +40,13 @@
 - [x] 顶栏图标位置设置：schema `panel-position`（`left`/`right`，默认 `right`）、`metadata.json` `settings-schema`、`extension.js` `getSettings()` + 桥接信号重建 indicator（恢复快照/剩余次数）、`indicator.enable(box)`、`prefs.js`（Adw ComboRow「顶栏 → 图标位置」）、`.gitignore` 排除 `gschemas.compiled`、`check.sh` 增加 schema 严格校验；`check.sh` 通过
 - [x] 顶栏图标位置设置部署与用户会话验证（2026-12-28）：用户副本编译 schema 并重登；`panel-position=left` 写入，扩展加载正常（dconf `'left'`；journal 16:05:55 enabled）；见 `docs/00-baseline.md` §16
 - [x] KI-1 触摸板多点触控退化根因与 HID-BPF 修正（2026-12-31，baseline §17）：`0090-Surface-TypeCover-Touchpad.bpf.c` 去掉 Input Mode (0x52) 屏蔽（只屏蔽 Report 7/16），`install-hid-bpf.sh --check` 判据更新（已生效 = 530=0x00/578=0x52/597=0x00/599=0x00；退化 = 578=0x00），重新编译安装；扩展新增 `probes/touchpadProbe.js` 旁路探测、退化时菜单提示行 + 「复制触摸板修复命令」、诊断报告 `触摸板:` 节；`tests/touchpadProbe.test.js` 28 项接入 `check.sh`；文档同步
+- [x] V0.4 路线 B 实现（2026-12-31，baseline §18）：`lib/rotationController.js`（`orientationToTransform` / `shouldActivate` / `buildTemporaryRotation` / 注入式 `RotationController`）、`extension.js` 接入与锁屏/会话模式联动、`indicator.js` 诊断详情「路线 B」行与接管文案/图标、`diagnostics.js`「路线 B:」节、`tests/rotationController.test.js` 129 项；`scripts/check.sh` 全绿（healthModel 64 / recovery 226 / privileged 31 / touchpadProbe 28 / rotationController 129）
+- [x] V0.4 隔离 headless 验证（2026-12-31，baseline §18.2，`experiments/V0.4-headless/results.md`）：ACTIVE 加载、A 闸门激活并 Claim、方向事件 → temporary transform 0→1、不写 `monitors.xml`、锁屏/disable release+还原、解锁恢复接管；Hermes 独立重跑一致
+- [x] V0.4 文档同步：`docs/01` §4.4（B1–B9）、`docs/02` §2/§6.4、`docs/03` §9（RB-1..10）、`docs/04` F-6 验收表与验收总表、`docs/00-baseline.md` §18、`README`、`memory-bank/*`
 - [ ] 修正后 BPF 实机复核（接入 Type Cover 后 `install-hid-bpf.sh --check` 显示 `已生效`，双指/三指可用）与扩展新菜单项重登后显示；观察 `SET_REPORT(8)` 是否回归 ep0 卡死
 - [ ] 顶栏位置设置残余复核（F-3.6）：锁屏/解锁后按位置重建与动作剩余次数逐项确认（用户会话左/右切换已实测）
-- [ ] V0.4：路线 B（前置 T-4/T-5 已完成；F 系列全通过 + 插盖旋转；实现前建议补 T-4.2：B 闸门态扩展认领是否恢复输出）
+- [ ] V0.4 真机验收（`docs/04-test-plan.md` F-6.9–F-6.17，见 `docs/00-baseline.md` §18.3）：插盖旋转与触摸坐标、锁屏/解锁、拔盖让位、方向锁定、多显示器、`monitors.xml` 不写、菜单呈现；可选 T-4.2
+- [ ] 重登加载已部署的 V0.4 用户副本（见 `docs/00-baseline.md` §18）
 
 ## 版本验收表
 
@@ -52,7 +56,7 @@
 | V0.1 | F-1、F-3.1/F-3.2/F-3.4、F-4.1、F-5.1/F-5.5；方向锁定状态查看 | **验收通过**（真机 + 隔离 Shell 同代码；含 F-5.5 锁屏禁用/解锁重启、F-1.2 真机 stale、F-5.1 真机挂起/唤醒），详情 `experiments/V0.1/results.md` |
 | V0.2 | F-2.1–F-2.6、F-3.3/F-3.5、F-5.2；方向锁定切换 | **验收通过**（真机 V0.2 交互 + 单测；F-2.1 partial/F-2.2/F-2.5/F-2.6/F-3.5/F-4/F-5.2 真机通过，success/回滚/健康跳过由单测覆盖），详情 `experiments/V0.2/results.md` |
 | V0.3 | F-2.7–F-2.10、T-2 结论落地；方向锁定与重认领动作保持 | **验收通过**（真机阶段 1+2：23:44/23:48/23:53 真实重启，无密码无弹窗；UI 结果行 partial/skipped/剩余 2；无新增认领失败；`success` 路径与冷却/上限由单测覆盖），详情 `experiments/V0.3/results.md` |
-| V0.4 | T-4、T-5、F 系列 + 插盖旋转 | 未开始（前置 T-4/T-5 已验证） |
+| V0.4 | F-6.1–F-6.17（单测 + 隔离 headless 通过；真机项待用户） | **实现完成，真机待验**：`lib/rotationController.js` + 接入 + 129 项单测 + `check.sh` 全绿 + 隔离 headless（baseline §18）；真机 F-6.9–F-6.17 待重登后验收 |
 
 ## 已知风险
 

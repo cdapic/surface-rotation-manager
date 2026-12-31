@@ -370,3 +370,52 @@ onHealthChanged(old, next) {
 | SM-25 | 规则未安装 / Polkit 拒绝 | `failure`，`nextSuggestion` 指向 `install-privileged.sh`；不静默 |
 | SM-26 | 重启请求被接受但代理 12 s 内未重新出现 | `failure` |
 | SM-27 | 重启代理与重认领共享全局冷却与 busy | 触发时 `skipped` |
+
+---
+
+## 9. 路线 B 旋转控制状态机（V0.4）
+
+### 9.1 状态
+
+```
+INACTIVE ──(shouldActivate.ok)──→ ACTIVATING ──claim+读方向+[apply]──→ ACTIVE
+   ▲                                │                                    │
+   │                                │ 失败/销毁                           │ 条件失效/锁屏/disable
+   └──── 停用完成（还原+release） ───┴──── DEACTIVATING ←────────────────┘
+```
+
+- `INACTIVE`：未认领；记录 `reason`（未激活原因或停用原因）、`stoppedReason`。
+- `ACTIVATING`：已认领、订阅方向、读初始方向与显示状态；按需 apply（transform 等于当前值不发 apply）。
+- `ACTIVE`：持有认领；`PropertiesChanged` 方向变化 → transform 变化才 apply。
+- `DEACTIVATING`：若 `appliedTransform !== baseline` 先 temporary 还原 baseline，再 `ReleaseAccelerometer`；解除订阅。
+- 所有阶段串行在一个 Promise 队列中执行，避免并发 apply / 双 release。
+
+### 9.2 不变量
+
+| # | 不变量 |
+|---|---|
+| RB-I1 | 只在 `shouldActivate` 六项条件全满足时激活；任一条失效立即停用 |
+| RB-I2 | `orientation-lock=true` 一律停用（用户意图最终裁决）；路线 B 不放宽锁定 |
+| RB-I3 | 只用 `ApplyMonitorsConfig(method=1 temporary)`；不写 `monitors.xml`，不持久化 transform |
+| RB-I4 | 不与 Mutter 同时旋转：`mutter.managed===true` 时停用 |
+| RB-I5 | 停用顺序固定：先还原 baseline，再 release 认领 |
+| RB-I6 | 连续 3 次失败后本会话停止尝试（`stoppedReason='failure-limit'`），不自动恢复 |
+| RB-I7 | 健康状态仍由四层探测推导；路线 B 状态不影响 `computeHealth` 结果 |
+| RB-I8 | `destroy()`（`disable()`/锁屏卸载）取消订阅、尽力还原与 release 并释放引用 |
+| RB-I9 | 多逻辑显示器（>1）不启用 |
+| RB-I10 | 不引入轮询定时器；方向变化由 `PropertiesChanged` 推送 |
+
+### 9.3 测试点
+
+| # | 场景 | 期望 |
+|---|---|---|
+| RB-1 | `orientationToTransform` 四方向 + 未知值 | `0/1/2/3`；未知 `null` |
+| RB-2 | `shouldActivate` 六条件逐条破坏 | 逐项返回对应 `reason`，不全满足不激活 |
+| RB-3 | 激活时方向 `normal` 且当前 transform 0 | 不发 `ApplyMonitorsConfig`，`active` 且 `appliedTransform=0` |
+| RB-4 | 激活时方向 `left-up`，当前 0 | apply transform 1 一次，`baseline=0` |
+| RB-5 | 活跃时方向变化 `left-up→normal` | apply 依次 1、0；相同方向重复事件不重复 apply |
+| RB-6 | 活跃时 `orientation-lock=true` | 停用：先 apply 还原 baseline，再 `ReleaseAccelerometer` |
+| RB-7 | 活跃时锁屏（`unlock-dialog`）或 `disable()` | 同上；`disable` 走 `destroy()` |
+| RB-8 | claim / apply 连续失败 3 次 | `stoppedReason='failure-limit'`，后续 `update` 不再尝试 |
+| RB-9 | 多逻辑显示器 | `multi-monitor` 停用，不计失败 |
+| RB-10 | `mutter.managed=true` | 路线 B 不激活（原生路径） |

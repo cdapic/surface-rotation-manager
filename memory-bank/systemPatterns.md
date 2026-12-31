@@ -27,6 +27,7 @@ UI 层       GNOME Shell 扩展（indicator.js + prefs.js）
 | `recovery.js` | 恢复动作：原值保留、次数/冷却、结构化结果 | 失败必须回滚 |
 | `privileged.js` | 唯一提权出口：systemd D-Bus `RestartUnit('iio-sensor-proxy.service','replace')` | 单元/方法/参数写死；授权由 `/etc/polkit-1/rules.d/50-surface-rotation-manager.rules` 限定（仅本地活动会话用户对该 unit 的 `restart`） |
 | `diagnostics.js` | 四层状态 + 版本 + 关键日志 → 纯文本 | 自包含，可粘贴 |
+| `rotationController.js` | 路线 B：唯一 claim/release 与 `ApplyMonitorsConfig` 出口；A 闸门态自管旋转 | 只 method=1 temporary；不与 Mutter 同时旋转；无定时器；注入式 D-Bus 便于单测 |
 
 ## 四层健康模型
 
@@ -99,6 +100,16 @@ Sensor=live|stale:
 - D7：诊断报告用纯文本。
 - Q3：代理重启走受限 Polkit 规则（仅 `iio-sensor-proxy.service` 的 `restart`）+ systemd D-Bus `RestartUnit`；不引入 `pkexec`，不新增 systemd unit，不弹密码框。
 
-## 路线 B（V0.4，预留）
+## 路线 B（V0.4，已实现）
 
-扩展自建 SensorProxy 认领（system bus `ClaimAccelerometer` + 监听 `AccelerometerOrientation`），通过 Mutter `DisplayConfig.ApplyMonitorsConfig` 的 `temporary` 方法自行设置方向。约束：不与 Mutter 同时旋转；用户 `orientation-lock=true` 时停止；不写 `monitors.xml`。前置验证：T-4（不影响 Mutter 认领，已验证 §15）、T-5（temporary 不写盘，已验证 §14）。GNOME 51.2 实现要点：`GetCurrentState` 返 v2 `a(iiduba(ssss)a{sv})`，`ApplyMonitorsConfig` 只收旧布局 `a(iiduba(ssa{sv}))`（monitor=`(connector, mode_name, props)`，mode_name 从 `is-current=true` 取）。
+`lib/rotationController.js`：扩展自建 SensorProxy 认领（system bus `ClaimAccelerometer` + 监听 `AccelerometerOrientation`），通过 Mutter `DisplayConfig.ApplyMonitorsConfig` 的 `temporary` 方法自行设置方向。
+
+- 激活条件（`shouldActivate` 全满足）：`sessionMode==='user'`、未锁屏、健康态非 `S_BROKEN_HARDWARE`/`S_BROKEN_SENSOR`、`mutter.managed===false`、`policy.lock===false`、`policy.touchMode===false`（A 闸门态）。`extension.js` 在每次探测快照后组装输入（`_rotationInput`），并监听 `Main.sessionMode` `updated` 重评；锁屏（`unlock-dialog`）停用。
+- 流程：claim → 订阅 `PropertiesChanged` → 读 `AccelerometerOrientation` → `GetCurrentState` → `ApplyMonitorsConfig(serial, 1, 旧布局, properties)`；`baseline` 取首次激活时的 logical monitor transform；目标 transform 等于当前值则不 apply。
+- 方向映射：`normal→0`、`left-up→1`、`bottom-up→2`、`right-up→3`；未知方向保持认领等推送。
+- 停用：条件失效/锁屏/`disable()` 时先临时还原 baseline，再 `ReleaseAccelerometer`，解除订阅；失败只记录 `lastError`。
+- 失败策略：claim/state/apply 失败记录 `lastError` 不立即重试；连续 3 次失败 → `stoppedReason='failure-limit'`，本会话停用。所有操作串行在一个 Promise 队列；无轮询定时器。
+- 多显示器：`buildTemporaryRotation` 仅接受逻辑显示器数为 1；>1 返回 `multi-monitor` 并停用（不计失败）。
+- UI：`indicator.js` 诊断详情加「路线 B」行（`原生`/`接管中`/`未启用（原因）`）；路线 B 接管且健康态 `S_LIMITED_BY_POLICY` 时，标题加「（路线 B 接管）」、图标 `rotation-allowed-symbolic`、引导句改为「路线 B 已接管，由扩展按方向自行旋转屏幕。」；六态健康模型不变。
+- 诊断：`diagnostics.js` 追加「路线 B:」节。
+- 前置验证：T-4（不影响 Mutter 认领，已验证 §15）、T-5（temporary 不写盘，已验证 §14）。GNOME 51.2 实现要点：`GetCurrentState` 返 v2 `a(iiduba(ssss)a{sv})`，`ApplyMonitorsConfig` 只收旧布局 `a(iiduba(ssa{sv}))`（monitor=`(connector, mode_name, props)`，mode_name 从 `is-current=true` 取）。

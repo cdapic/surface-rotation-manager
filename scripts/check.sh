@@ -58,7 +58,12 @@ if ! gjs -m tests/touchpadProbe.test.js; then
     fail=1
 fi
 
+if ! gjs -m tests/rotationController.test.js; then
+    echo "FAIL tests/rotationController.test.js" >&2
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
-    echo "OK: metadata.json + GSettings schema + JS 语法 + shell 语法 + 健康模型/恢复/提权/触摸板探测测试通过"
+    echo "OK: metadata.json + GSettings schema + JS 语法 + shell 语法 + 健康模型/恢复/提权/触摸板探测/路线 B 测试通过"
 fi
 exit "$fail"

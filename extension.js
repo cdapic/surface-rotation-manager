@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {computeHealth} from './lib/healthModel.js';
 import {SensorProbe} from './lib/probes/sensorProbe.js';
@@ -11,6 +12,7 @@ import {TouchpadProbe} from './lib/probes/touchpadProbe.js';
 import {DiagnosticsCollector} from './lib/diagnostics.js';
 import {RecoveryController} from './lib/recovery.js';
 import {PrivilegedActions} from './lib/privileged.js';
+import {RotationController} from './lib/rotationController.js';
 import {Indicator} from './lib/indicator.js';
 
 const FALLBACK_INTERVAL_S = 60;
@@ -24,9 +26,11 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._lastHealthState = null;
         this._snapshot = null;
         this._touchpad = null;
+        this._rotationController = null;
         this._timerId = 0;
         this._idleId = 0;
         this._sleepSignalId = 0;
+        this._sessionModeSignalId = 0;
         this._seat = null;
 
         try {
@@ -63,6 +67,10 @@ export default class SurfaceRotationManagerExtension extends Extension {
             privileged: this._privileged,
             log: msg => console.log(msg),
         });
+        this._rotationController = new RotationController({
+            log: msg => console.log(msg),
+            onStateChange: () => this._renderIndicator(),
+        });
         this._sensorProbe.enable();
         this._mutterProbe.enable();
         this._policyProbe.enable();
@@ -73,6 +81,17 @@ export default class SurfaceRotationManagerExtension extends Extension {
                 () => this._onPanelPositionChanged());
         }
         this._sleepSignalId = this._subscribeSleep();
+        try {
+            this._sessionModeSignalId = Main.sessionMode.connect('updated', () => {
+                if (this._destroyed)
+                    return;
+                this._updateRotationController();
+                this._renderIndicator();
+            });
+        } catch (e) {
+            console.error(`[surface-rotation-manager] session mode watch failed: ${e.message}`);
+            this._sessionModeSignalId = 0;
+        }
         this._timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, FALLBACK_INTERVAL_S, () => {
             this._refresh('fallback');
             return GLib.SOURCE_CONTINUE;
@@ -107,6 +126,19 @@ export default class SurfaceRotationManagerExtension extends Extension {
             }
             this._panelPositionSignalId = 0;
         }
+        if (this._sessionModeSignalId) {
+            try {
+                Main.sessionMode.disconnect(this._sessionModeSignalId);
+            } catch (e) {
+                console.error(`[surface-rotation-manager] session mode disconnect failed: ${e.message}`);
+            }
+            this._sessionModeSignalId = 0;
+        }
+        try {
+            this._rotationController?.destroy();
+        } catch (e) {
+            console.error(`[surface-rotation-manager] rotation destroy failed: ${e.message}`);
+        }
         this._recovery?.destroy();
         this._sensorProbe?.destroy();
         this._mutterProbe?.destroy();
@@ -118,6 +150,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._mutterProbe = null;
         this._policyProbe = null;
         this._touchpadProbe = null;
+        this._rotationController = null;
         this._indicator = null;
         this._diagnostics = null;
         this._settings = null;
@@ -149,9 +182,50 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._indicator.enable(this._getPanelPosition());
         if (this._snapshot) {
             const health = computeHealth(this._snapshot);
-            this._indicator.refresh(this._snapshot, health, this._touchpad);
+            this._indicator.refresh(this._snapshot, health, this._touchpad, this._rotationStatus());
         }
         this._updateRemaining();
+    }
+
+    _rotationStatus() {
+        return this._rotationController?.getStatus() ?? null;
+    }
+
+    _renderIndicator() {
+        if (this._destroyed || !this._indicator || !this._snapshot)
+            return;
+        const health = computeHealth(this._snapshot);
+        this._indicator.refresh(this._snapshot, health, this._touchpad, this._rotationStatus());
+    }
+
+    _rotationInput(snapshot, health) {
+        const sessionMode = Main.sessionMode?.currentMode ?? 'user';
+        const screenLocked = sessionMode === 'unlock-dialog'
+            || Main.sessionMode?.isLocked === true;
+        return {
+            sessionMode,
+            screenLocked,
+            healthState: health.state,
+            sensor: {
+                hasAccelerometer: snapshot?.hardware?.state === 'present',
+                state: snapshot?.sensor?.state ?? 'unknown',
+            },
+            mutter: {managed: snapshot?.mutter?.state === 'managed'},
+            policy: {
+                lock: snapshot?.policy?.lock,
+                touchMode: snapshot?.policy?.touchMode,
+            },
+        };
+    }
+
+    _updateRotationController(snapshot = this._snapshot, health = null) {
+        if (this._destroyed || !this._rotationController || !snapshot)
+            return;
+        const resolvedHealth = health ?? computeHealth(snapshot);
+        const input = this._rotationInput(snapshot, resolvedHealth);
+        Promise.resolve(this._rotationController.update(input)).catch(e => {
+            console.error(`[surface-rotation-manager] rotation update failed: ${e.message}`);
+        });
     }
 
     _rebuildIndicator() {
@@ -267,8 +341,9 @@ export default class SurfaceRotationManagerExtension extends Extension {
         this._snapshot = snapshot;
         this._touchpad = snapshot.touchpad ?? null;
         const health = computeHealth(snapshot);
-        this._indicator.refresh(snapshot, health, this._touchpad);
+        this._indicator.refresh(snapshot, health, this._touchpad, this._rotationStatus());
         this._updateRemaining();
+        this._updateRotationController(snapshot, health);
         if (health.state !== this._lastHealthState) {
             const summary = [
                 `hardware=${snapshot.hardware?.state ?? 'unknown'}`,
@@ -324,7 +399,7 @@ export default class SurfaceRotationManagerExtension extends Extension {
                 policy: {state: 'unknown', lock: null, touchMode: null},
             };
             const health = computeHealth(snapshot);
-            const text = await this._diagnostics.collect(snapshot, health);
+            const text = await this._diagnostics.collect(snapshot, health, this._rotationStatus());
             if (this._destroyed)
                 return;
             this._indicator.copyToClipboard(text);
