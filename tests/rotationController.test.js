@@ -331,6 +331,16 @@ function appliedTransforms(paramsList) {
         params.get_child_value(2).get_child_value(0).get_child_value(3).get_uint32());
 }
 
+function createClock(start = 1000) {
+    let current = start;
+    return {
+        now: () => current,
+        advance: ms => {
+            current += ms;
+        },
+    };
+}
+
 // 控制器：激活 apply
 {
     const env = createFakeEnv({orientation: 'left-up', state: makeState({serial: 5})});
@@ -386,8 +396,11 @@ function appliedTransforms(paramsList) {
 // 控制器：停用先还原 baseline 再 release；A 闸门→非闸门
 {
     const env = createFakeEnv({orientation: 'left-up'});
-    const controller = new RotationController({...env.fakes, log: () => {}});
+    const logs = [];
+    const controller = new RotationController({...env.fakes, log: msg => logs.push(msg)});
     await controller.update(eligibleInput());
+    assert(logs.some(msg => msg.includes('route B: apply transform=1')), 'apply transition log');
+    assert(logs.some(msg => msg.includes('route B: active (orientation=left-up, transform=1, baseline=0)')), 'active transition log');
     const seqBefore = env.calls.sequence.length;
     const status = await controller.update(eligibleInput({policy: {lock: true}}));
     const seq = env.calls.sequence.slice(seqBefore);
@@ -402,6 +415,9 @@ function appliedTransforms(paramsList) {
     assertEqual(status.claimed, false, 'deactivate status unclaimed');
     assertEqual(status.reason, 'orientation-locked', 'deactivate reason recorded');
     assertEqual(status.appliedTransform, 0, 'deactivate applied back to baseline');
+    assertEqual(status.baseline, null, 'deactivate clears baseline');
+    assert(logs.some(msg => msg.includes('route B: restore baseline=0')), 'restore transition log');
+    assert(logs.some(msg => msg.includes('route B: inactive (reason=orientation-locked, restored=0, claimed=true)')), 'inactive transition log');
     await controller.destroy();
 }
 
@@ -410,9 +426,11 @@ function appliedTransforms(paramsList) {
     const env = createFakeEnv({orientation: 'normal', state: makeState({
         logical: [{connector: 'eDP-1', transform: 0}],
     }), claimError: 'transient claim failure'});
+    const clock = createClock();
     const events = [];
     const controller = new RotationController({
         ...env.fakes,
+        now: clock.now,
         log: () => {},
         onStateChange: status => events.push(status),
     });
@@ -421,6 +439,7 @@ function appliedTransforms(paramsList) {
     assert(failed.lastError.includes('transient claim failure'), 'same-transform precondition lastError');
 
     env.setClaimError(null);
+    clock.advance(10000);
     const eventsBefore = events.length;
     const status = await controller.update(eligibleInput());
     assertEqual(env.calls.apply.length, 0, 'same-transform activation skips apply');
@@ -434,23 +453,28 @@ function appliedTransforms(paramsList) {
     await controller.update(eligibleInput({mutter: {managed: true}}));
     assertEqual(env.calls.apply.length, 0, 'same-baseline deactivation skips restore apply');
     assertEqual(env.calls.release, 1, 'same-baseline deactivation releases');
+    assertEqual((await controller.update(eligibleInput())).baseline, 0, 'same-baseline reactivation recaptures baseline');
     await controller.destroy();
 }
 
-// 控制器：claim 连续失败 3 次后本会话停用
+// 控制器：claim 连续失败 3 次后本会话停用（跨冷却）
 {
     const env = createFakeEnv({claimError: 'claim failed'});
-    const controller = new RotationController({...env.fakes, log: () => {}});
+    const clock = createClock();
+    const controller = new RotationController({...env.fakes, now: clock.now, log: () => {}});
     const s1 = await controller.update(eligibleInput());
     assertEqual(s1.active, false, 'claim fail 1 inactive');
     assertEqual(s1.failureCount, 1, 'claim fail 1 count');
     assert(s1.lastError.includes('claim failed'), 'claim fail 1 lastError');
+    clock.advance(10000);
     await controller.update(eligibleInput());
+    clock.advance(10000);
     const s3 = await controller.update(eligibleInput());
     assertEqual(env.calls.claim, 3, 'claim attempted 3 times');
     assertEqual(s3.stoppedReason, 'failure-limit', 'claim fail stoppedReason');
     assertEqual(s3.reason, 'failure-limit', 'claim fail status reason');
     assertEqual(s3.failureCount, 3, 'claim fail count 3');
+    clock.advance(60000);
     await controller.update(eligibleInput());
     assertEqual(env.calls.claim, 3, 'stopped route B no further claim');
     assertEqual(env.calls.apply.length, 0, 'claim failure never applies');
@@ -516,12 +540,221 @@ function appliedTransforms(paramsList) {
     assertEqual(env.calls.release, 1, 'destroy releases claim');
     assertEqual(status.active, false, 'destroy status inactive');
     assertEqual(status.reason, 'destroyed', 'destroy status reason');
-    assertEqual(status.baseline, 0, 'destroy status keeps baseline');
+    assertEqual(status.baseline, null, 'destroy status clears baseline');
     assertEqual(status.appliedTransform, 0, 'destroy status applied baseline');
     const seqBefore = env.calls.sequence.length;
     await controller.destroy();
     assertEqual(env.calls.sequence.length, seqBefore, 'destroy idempotent no extra calls');
     assertEqual(env.unsubscribed, 1, 'destroy unsubscribe once');
+}
+
+// 控制器：mutter 接管停用跳过 baseline 还原，清空 applied/baseline
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    const logs = [];
+    const controller = new RotationController({...env.fakes, log: msg => logs.push(msg)});
+    await controller.update(eligibleInput());
+    const applyBefore = env.calls.apply.length;
+    const seqBefore = env.calls.sequence.length;
+    const status = await controller.update(eligibleInput({mutter: {managed: true}}));
+    const seq = env.calls.sequence.slice(seqBefore);
+    assertEqual(env.calls.apply.length, applyBefore, 'native-managed deactivate no restore apply');
+    assertEqual(seq.includes('apply:0'), false, 'native-managed deactivate no restore sequence');
+    assertEqual(env.calls.release, 1, 'native-managed deactivate releases');
+    assertEqual(env.unsubscribed, 1, 'native-managed deactivate unsubscribes');
+    assertEqual(status.active, false, 'native-managed deactivate inactive');
+    assertEqual(status.claimed, false, 'native-managed deactivate unclaimed');
+    assertEqual(status.reason, 'mutter-managed', 'native-managed deactivate reason');
+    assertEqual(status.appliedTransform, null, 'native-managed deactivate clears applied');
+    assertEqual(status.baseline, null, 'native-managed deactivate clears baseline');
+    assert(logs.some(msg => msg.includes(
+        'route B: inactive (reason=mutter-managed, restored=skipped-native, claimed=true)')),
+    'native-managed inactive transition log');
+    await controller.destroy();
+}
+
+// 控制器：touch-mode=true（mutter 尚未翻转）停用同样跳过还原
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    const logs = [];
+    const controller = new RotationController({...env.fakes, log: msg => logs.push(msg)});
+    await controller.update(eligibleInput());
+    const applyBefore = env.calls.apply.length;
+    const status = await controller.update(eligibleInput({
+        policy: {touchMode: true, lock: false},
+        mutter: {managed: false},
+    }));
+    assertEqual(env.calls.apply.length, applyBefore, 'touch-mode skip deactivate no restore apply');
+    assertEqual(appliedTransforms(env.calls.apply).includes(0), false, 'touch-mode skip deactivate no transform 0 apply');
+    assertEqual(env.calls.release, 1, 'touch-mode skip deactivate releases');
+    assertEqual(env.unsubscribed, 1, 'touch-mode skip deactivate unsubscribes');
+    assertEqual(status.active, false, 'touch-mode skip deactivate inactive');
+    assertEqual(status.claimed, false, 'touch-mode skip deactivate unclaimed');
+    assertEqual(status.reason, 'touch-mode', 'touch-mode skip deactivate reason');
+    assertEqual(status.appliedTransform, null, 'touch-mode skip deactivate clears applied');
+    assertEqual(status.baseline, null, 'touch-mode skip deactivate clears baseline');
+    assert(logs.some(msg => msg.includes(
+        'route B: inactive (reason=touch-mode, restored=skipped-native, claimed=true)')),
+    'touch-mode skip inactive transition log');
+    await controller.destroy();
+}
+
+// 控制器：destroy 时 mutter 已托管同样跳过还原
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    const logs = [];
+    const controller = new RotationController({...env.fakes, log: msg => logs.push(msg)});
+    await controller.update(eligibleInput());
+    const pendingUpdate = controller.update(eligibleInput({mutter: {managed: true}}));
+    const status = await controller.destroy();
+    await pendingUpdate;
+    assertEqual(env.calls.apply.length, 1, 'destroy native-managed skips restore apply');
+    assertEqual(env.calls.release, 1, 'destroy native-managed releases');
+    assertEqual(env.unsubscribed, 1, 'destroy native-managed unsubscribes');
+    assertEqual(status.active, false, 'destroy native-managed inactive');
+    assertEqual(status.claimed, false, 'destroy native-managed unclaimed');
+    assertEqual(status.appliedTransform, null, 'destroy native-managed clears applied');
+    assertEqual(status.baseline, null, 'destroy native-managed clears baseline');
+    assert(logs.some(msg => msg.includes(
+        'route B: inactive (reason=destroyed, restored=skipped-native, claimed=true)')),
+    'destroy native-managed inactive transition log');
+}
+
+// 控制器：baseline 停用后清空，再次激活重新捕获当前 transform
+{
+    const env = createFakeEnv({orientation: 'left-up', state: makeState({
+        logical: [{connector: 'eDP-1', transform: 0}],
+    })});
+    const controller = new RotationController({...env.fakes, log: () => {}});
+    const first = await controller.update(eligibleInput());
+    assertEqual(first.baseline, 0, 'baseline first activation');
+    assertEqual(first.appliedTransform, 1, 'baseline first apply');
+    const afterFirst = await controller.update(eligibleInput({policy: {lock: true}}));
+    assertEqual(afterFirst.baseline, null, 'baseline cleared after first deactivate');
+    assertEqual(appliedTransforms(env.calls.apply).slice(-1)[0], 0, 'first deactivate restores old baseline');
+
+    env.setState(makeState({logical: [{connector: 'eDP-1', transform: 2}]}));
+    const second = await controller.update(eligibleInput());
+    assertEqual(second.active, true, 'reactivation active');
+    assertEqual(second.baseline, 2, 'reactivation recaptures current transform as baseline');
+    assertEqual(second.appliedTransform, 1, 'reactivation applies orientation transform');
+    const afterSecond = await controller.update(eligibleInput({policy: {lock: true}}));
+    assertEqual(afterSecond.baseline, null, 'baseline cleared after second deactivate');
+    assertEqual(appliedTransforms(env.calls.apply).slice(-1)[0], 2, 'second deactivate restores new baseline');
+    await controller.destroy();
+}
+
+// 控制器：claim 等待成功期间输入失效 → release、不 apply、不记失败
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    let releaseClaim;
+    let signalStarted;
+    const claimGate = new Promise(resolve => {
+        releaseClaim = resolve;
+    });
+    const started = new Promise(resolve => {
+        signalStarted = resolve;
+    });
+    const fakes = {
+        ...env.fakes,
+        claimAccelerometer: async () => {
+            env.calls.claim++;
+            env.calls.sequence.push('claim');
+            signalStarted();
+            await claimGate;
+        },
+    };
+    const logs = [];
+    const controller = new RotationController({...fakes, log: msg => logs.push(msg)});
+    const first = controller.update(eligibleInput());
+    await started;
+    const second = controller.update(eligibleInput({mutter: {managed: true}}));
+    releaseClaim();
+    const status = await first;
+    await second;
+    assertEqual(env.calls.claim, 1, 'claim-wait success claim once');
+    assertEqual(env.calls.apply.length, 0, 'claim-wait success invalid no apply');
+    assertEqual(env.calls.release, 1, 'claim-wait success invalid releases once');
+    assertEqual(status.active, false, 'claim-wait success invalid inactive');
+    assertEqual(status.claimed, false, 'claim-wait success invalid unclaimed');
+    assertEqual(status.failureCount, 0, 'claim-wait success invalid no failure count');
+    assertEqual(status.lastError, null, 'claim-wait success invalid no lastError');
+    assertEqual(status.reason, 'mutter-managed', 'claim-wait success invalid reason');
+    assert(logs.some(msg => msg.includes('route B') && msg.includes('claim failed')) === false,
+        'claim-wait success invalid no failure log');
+    await controller.destroy();
+}
+
+// 控制器：claim 等待失败期间输入失效 → 不记失败、不进入冷却
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    let phase = 'gate';
+    let rejectClaim;
+    let signalStarted;
+    const claimGate = new Promise((_resolve, reject) => {
+        rejectClaim = reject;
+    });
+    const started = new Promise(resolve => {
+        signalStarted = resolve;
+    });
+    const fakes = {
+        ...env.fakes,
+        claimAccelerometer: async () => {
+            env.calls.claim++;
+            env.calls.sequence.push('claim');
+            if (phase === 'gate') {
+                signalStarted();
+                await claimGate;
+            }
+        },
+    };
+    const checker = createClock();
+    const controller = new RotationController({...fakes, now: checker.now, log: () => {}});
+    const first = controller.update(eligibleInput());
+    await started;
+    const second = controller.update(eligibleInput({mutter: {managed: true}}));
+    rejectClaim(new Error('late claim failure'));
+    const invalidStatus = await first;
+    await second;
+    assertEqual(invalidStatus.failureCount, 0, 'claim-wait failure invalid no failure count');
+    assertEqual(invalidStatus.lastError, null, 'claim-wait failure invalid no lastError');
+    assertEqual(invalidStatus.reason, 'mutter-managed', 'claim-wait failure invalid reason');
+    assertEqual(invalidStatus.stoppedReason, null, 'claim-wait failure invalid no stopped');
+    assertEqual(env.calls.release, 0, 'claim-wait failure invalid no release');
+
+    phase = 'ok';
+    const recovered = await controller.update(eligibleInput());
+    assertEqual(env.calls.claim, 2, 'claim-wait failure invalid no cooldown attempt');
+    assertEqual(recovered.active, true, 'claim-wait failure invalid reused immediately');
+    assertEqual(env.calls.apply.length, 1, 'claim-wait failure invalid later applies');
+    await controller.destroy();
+}
+
+// 控制器：claim 失败 10s 冷却内不重试、不增失败计数；冷却后可重试
+{
+    const env = createFakeEnv({claimError: 'claim boom'});
+    const clock = createClock(1000);
+    const controller = new RotationController({...env.fakes, now: clock.now, log: () => {}});
+    const s1 = await controller.update(eligibleInput());
+    assertEqual(env.calls.claim, 1, 'cooldown first claim attempt');
+    assertEqual(s1.failureCount, 1, 'cooldown first failure counted');
+    assert(s1.lastError.includes('claim boom'), 'cooldown first lastError');
+
+    clock.advance(5000);
+    const s2 = await controller.update(eligibleInput());
+    assertEqual(env.calls.claim, 1, 'cooldown blocks retry at 5s');
+    assertEqual(s2.failureCount, 1, 'cooldown blocked does not add failure count');
+
+    clock.advance(4999);
+    const s3 = await controller.update(eligibleInput());
+    assertEqual(env.calls.claim, 1, 'cooldown blocks retry before 10s');
+    assertEqual(s3.failureCount, 1, 'cooldown before boundary no failure count');
+
+    clock.advance(1);
+    const s4 = await controller.update(eligibleInput());
+    assertEqual(env.calls.claim, 2, 'cooldown allows retry at 10s');
+    assertEqual(s4.failureCount, 2, 'cooldown retry failure counted');
+    await controller.destroy();
 }
 
 if (failures === 0) {

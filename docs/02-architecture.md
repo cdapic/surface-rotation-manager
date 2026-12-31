@@ -313,8 +313,9 @@ UI 层      同一 indicator，诊断详情追加「路线 B」行
 - **激活序列**：`ClaimAccelerometer`（system bus 异步）→ 订阅 `PropertiesChanged` → 读 `AccelerometerOrientation` → `GetCurrentState` → `ApplyMonitorsConfig(serial, 1, 旧布局, properties)`。
   首次激活记录 `baseline`（当前 logical monitor transform）；激活时目标 transform 等于当前 transform 则不 apply。
 - **方向跟随**：事件驱动（`PropertiesChanged`）；transform 不变不重复 apply。无轮询定时器，重评估只来自既有探测刷新（事件 + 60 s 兜底）。
-- **停用与还原**：条件失效 / 锁屏 / `disable()` 时，若已应用到非 baseline 的 transform 则先 temporary 还原 baseline，再 `ReleaseAccelerometer`；失败只记录 `lastError` 不抛出。
-- **失败策略**：claim / 读状态 / apply 失败记录 `lastError`，不立即重试；连续 3 次失败后本会话停用（`stoppedReason='failure-limit'`），直到重登。
+- **停用与还原**：条件失效 / 锁屏 / `disable()` 时，若已应用到非 baseline 的 transform，仅当没有别的路径接管屏幕（`mutter.managed===false` 且 `touch_mode===false`）才临时还原 baseline；原生接管（`mutter.managed===true`）或拔盖交接（`touch_mode===true`）时跳过还原，交给 Mutter，避免覆盖它刚应用或即将应用的 transform。随后 `ReleaseAccelerometer`；失败只记录 `lastError` 不抛出。每次停用后 `baseline` 清空，下次激活重新捕获。
+- **状态日志**：仅在变化时输出 `route B: active (orientation=..., transform=..., baseline=...)`、`route B: apply transform=N`、`route B: restore baseline=N`、`route B: inactive (reason=..., restored=N|none|skipped-native, claimed=...)`。
+- **失败策略**：claim / 读状态 / apply 失败记录 `lastError`，不立即重试；claim 失败后 10 s 冷却期内不重试（不增失败计数）；连续 3 次失败后本会话停用（`stoppedReason='failure-limit'`），直到重登。传感器 D-Bus 调用超时 30 s（iio-sensor-proxy 慢路径可拖住 Claim；Mutter 自身超时 25 s）；claim 等待返回后按最近输入重新 `shouldActivate`，等待期间条件已失效则不 apply、已认领则释放且不计失败。
 - **多显示器**：`buildTemporaryRotation` 只在逻辑显示器数为 1 时返回参数；多于 1 返回 `multi-monitor`，控制器停用并释放认领（外接屏旋转语义未定义，保守不启用）。
 - **UI**：`indicator.js` 在诊断详情追加「路线 B」行（`原生` / `接管中` / `未启用（原因）`）；路线 B 接管且健康态为 `S_LIMITED_BY_POLICY` 时，状态标题加「（路线 B 接管）」、图标用 `rotation-allowed-symbolic`，引导句改为「路线 B 已接管，由扩展按方向自行旋转屏幕。」；六态健康模型本身不变。
 - **诊断**：`diagnostics.js` 追加「路线 B:」节（激活、停用原因、连续失败停用、`lastError`、applied transform、baseline）。

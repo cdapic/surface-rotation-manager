@@ -688,3 +688,30 @@ function rotate_to(transform) {
 - 分支 `feat/v0.4-route-b` 提交 `3ed758e`（未合入 main，未 push）；真机验收（§18.3）通过后合入。
 - 用户副本已部署到 `~/.local/share/gnome-shell/extensions/surface-rotation-manager@local`，schema 已编译；与分支工作树逐文件一致（仅多 `gschemas.compiled`）。GNOME Shell 51 不热重载，需注销重登加载。
 
+### 18.5 真机首轮反馈与修正（2026-12-31，待复测）
+
+用户真机（重登加载 V0.4 后）反馈：
+
+1. 菜单「自动旋转」关 → 开 之后拔掉 Type Cover，原生自动旋转失效，重新插拔一次才恢复。
+2. 插 Type Cover 时屏幕不旋转（路线 B 未接管），TouchUp 在竖屏方向仍弹底部导航条。
+
+当时的日志证据（`journalctl -b _COMM=gnome-shell`，会话 PID 106751）：
+
+| 时间 | 行 |
+|---|---|
+| 16:35:11 | `Failed to claim accelerometer: 已到超时限制`（Mutter 自身的认领 25 s 超时） |
+| 16:36:58 | `[surface-rotation-manager] rotation route B claim failed (1/3): 已到超时限制`（本扩展 5 s 超时） |
+| 16:37:50 / 16:37:55 | 同上前缀 `(1/3)`、`(2/3)`（连续失败，触发 3 次停用） |
+| 16:35:20 / 16:35:37 / 16:36:08 / 16:38:58 | `[touchup] [SensorProxy] Claiming accelerometer!`（TouchUp 在 `orientation-lock` 变化时也认领代理；`touchup@mityax` `floatingScreenRotateButtonFeature`） |
+| 当时 `collect-state.sh` | mutter `managed=false`、`orientation-lock=false`、方向 `normal`、IIO `buffer/enable=1`；`ClaimAccelerometer` 单独实测 36 ms（`gjs`） |
+
+判断与修正（已落代码 + 单测，198 项）：
+
+- **拔盖后原生自动旋转失效**：路线 B 停用时会 `ApplyMonitorsConfig` 还原 baseline；若此时 Mutter 已接管（或拔盖后即将接管，`touch_mode=true` 先于 `mutter.managed=true` 到达），该还原会覆盖 Mutter 应用的 transform。修正：`_shouldSkipRestore`（`mutter.managed===true || policy.touchMode===true`）时跳过还原，只 release；`baseline` 每次激活重新捕获、停用后清空。
+- **路线 B 认领超时导致停用**：iio-sensor-proxy 的 `ClaimAccelerometer` 在慢路径可显著延迟（Mutter 自身超时 25 s），原 5 s 超时太短；连续 3 次失败（相隔数秒）即把路线 B 停用到重登。修正：传感器调用超时 30 s；claim 返回后按最近输入复验 `shouldActivate`（等待期间失效则不 apply、成功认领则释放、不计失败）；claim 失败后 10 s 冷却内不重试。
+- **日志**：新增 `route B: active (...) / apply transform=N / restore baseline=N / inactive (reason=..., restored=..., claimed=...)`，供真机取证。
+- 菜单「插盖不旋转 + TouchUp 竖屏底部条」的首因是路线 B 未接管（上一项）；TouchUp 的竖屏条来自其自身在 `orientation-lock` 下的手势/浮层功能（不是本扩展），屏幕正确旋转后两者一致。若复测后仍不一致，另记已知问题。
+- 隔离 headless harness 重跑仍通过（16:48）；`./scripts/check.sh` 全绿（rotationController 198）。
+
+**待复测**：F-6.18（插盖旋转重新生效；「自动旋转」关→开 + 拔盖后原生自动旋转无需重插拔；无新的 `claim failed ... 已到超时限制`）。
+
