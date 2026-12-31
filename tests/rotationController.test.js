@@ -238,6 +238,47 @@ function eligibleInput(overrides = {}) {
     assertEqual(buildTemporaryRotation(missingConnector, 1).error, 'mode-not-found:DP-1', 'reject missing connector mode');
 }
 
+function createFakeScheduler() {
+    let nextId = 1;
+    const timers = new Map();
+    const scheduled = [];
+    const cancelled = [];
+    return {
+        scheduleTimeout(fn, ms) {
+            const id = nextId++;
+            timers.set(id, {fn, ms});
+            scheduled.push({id, ms});
+            return id;
+        },
+        cancelTimeout(id) {
+            if (timers.delete(id))
+                cancelled.push(id);
+        },
+        async run(id) {
+            const timer = timers.get(id);
+            if (!timer)
+                return false;
+            timers.delete(id);
+            await timer.fn();
+            return true;
+        },
+        async runNext() {
+            const first = timers.keys().next();
+            if (first.done)
+                return false;
+            const timer = timers.get(first.value);
+            timers.delete(first.value);
+            await timer.fn();
+            return true;
+        },
+        pendingCount() {
+            return timers.size;
+        },
+        scheduled,
+        cancelled,
+    };
+}
+
 function createFakeEnv({
     orientation = 'left-up',
     state = makeState(),
@@ -259,6 +300,7 @@ function createFakeEnv({
     let currentReleaseError = releaseError;
     let subscribeCb = null;
     let unsubscribed = 0;
+    const scheduler = createFakeScheduler();
 
     const fakes = {
         claimAccelerometer: async () => {
@@ -295,11 +337,14 @@ function createFakeEnv({
             if (currentApplyError)
                 throw new Error(currentApplyError);
         },
+        scheduleTimeout: scheduler.scheduleTimeout,
+        cancelTimeout: scheduler.cancelTimeout,
     };
 
     return {
         calls,
         fakes,
+        scheduler,
         get unsubscribed() {
             return unsubscribed;
         },
@@ -410,6 +455,7 @@ function createClock(start = 1000) {
     assert(releaseIndex >= 0, 'screen-lock deactivate releases');
     assert(restoreIndex < releaseIndex, 'screen-lock restore before release');
     assertEqual(env.calls.release, 1, 'screen-lock deactivate release once');
+    assertEqual(env.scheduler.pendingCount(), 0, 'screen-lock deactivate schedules no grace');
     assertEqual(env.unsubscribed, 1, 'screen-lock deactivate unsubscribes');
     assertEqual(status.active, false, 'screen-lock deactivate status inactive');
     assertEqual(status.claimed, false, 'screen-lock deactivate status unclaimed');
@@ -452,9 +498,15 @@ function createClock(start = 1000) {
 
     await controller.update(eligibleInput({mutter: {managed: true}}));
     assertEqual(env.calls.apply.length, 0, 'same-baseline deactivation skips restore apply');
-    assertEqual(env.calls.release, 1, 'same-baseline deactivation releases');
-    assertEqual((await controller.update(eligibleInput())).baseline, 0, 'same-baseline reactivation recaptures baseline');
+    assertEqual(env.calls.release, 0, 'same-baseline native deactivation defers release');
+    assertEqual(env.scheduler.pendingCount(), 1, 'same-baseline native deactivation schedules grace');
+    const reacquired = await controller.update(eligibleInput());
+    assertEqual(reacquired.baseline, 0, 'same-baseline reactivation recaptures baseline');
+    assertEqual(env.calls.claim, 2, 'same-baseline reactivation reuses claim');
+    assertEqual(env.scheduler.pendingCount(), 0, 'same-baseline reactivation cancels grace');
+    assertEqual(env.calls.release, 0, 'same-baseline reactivation releases nothing');
     await controller.destroy();
+    assertEqual(env.calls.release, 1, 'same-baseline destroy releases once');
 }
 
 // 控制器：claim 连续失败 3 次后本会话停用（跨冷却）
@@ -538,6 +590,7 @@ function createClock(start = 1000) {
     assertEqual(env.calls.apply.length, 2, 'destroy restores baseline');
     assertEqual(appliedTransforms(env.calls.apply)[1], 0, 'destroy restore transform 0');
     assertEqual(env.calls.release, 1, 'destroy releases claim');
+    assertEqual(env.scheduler.pendingCount(), 0, 'destroy schedules no grace');
     assertEqual(status.active, false, 'destroy status inactive');
     assertEqual(status.reason, 'destroyed', 'destroy status reason');
     assertEqual(status.baseline, null, 'destroy status clears baseline');
@@ -548,7 +601,7 @@ function createClock(start = 1000) {
     assertEqual(env.unsubscribed, 1, 'destroy unsubscribe once');
 }
 
-// 控制器：mutter 接管停用跳过 baseline 还原，清空 applied/baseline
+// 控制器：mutter 接管停用跳过 baseline 还原；延迟 2s release（handoff grace）
 {
     const env = createFakeEnv({orientation: 'left-up'});
     const logs = [];
@@ -560,20 +613,35 @@ function createClock(start = 1000) {
     const seq = env.calls.sequence.slice(seqBefore);
     assertEqual(env.calls.apply.length, applyBefore, 'native-managed deactivate no restore apply');
     assertEqual(seq.includes('apply:0'), false, 'native-managed deactivate no restore sequence');
-    assertEqual(env.calls.release, 1, 'native-managed deactivate releases');
+    assertEqual(env.calls.release, 0, 'native-managed deactivate defers release');
+    assertEqual(env.scheduler.scheduled.length, 1, 'native-managed grace scheduled once');
+    assertEqual(env.scheduler.scheduled[0].ms, 2000, 'native-managed grace duration ms');
+    assertEqual(env.scheduler.pendingCount(), 1, 'native-managed grace pending');
     assertEqual(env.unsubscribed, 1, 'native-managed deactivate unsubscribes');
     assertEqual(status.active, false, 'native-managed deactivate inactive');
-    assertEqual(status.claimed, false, 'native-managed deactivate unclaimed');
+    assertEqual(status.claimed, true, 'native-managed deactivate keeps claimed during grace');
     assertEqual(status.reason, 'mutter-managed', 'native-managed deactivate reason');
     assertEqual(status.appliedTransform, null, 'native-managed deactivate clears applied');
     assertEqual(status.baseline, null, 'native-managed deactivate clears baseline');
     assert(logs.some(msg => msg.includes(
         'route B: inactive (reason=mutter-managed, restored=skipped-native, claimed=true)')),
     'native-managed inactive transition log');
+    assert(logs.some(msg => msg.includes('released claim (handoff grace)')) === false,
+        'native-managed grace not released before timer');
+
+    assertEqual(await env.scheduler.runNext(), true, 'native-managed grace timer runs');
+    assertEqual(env.calls.release, 1, 'native-managed grace releases once');
+    const afterGrace = controller.getStatus();
+    assertEqual(afterGrace.claimed, false, 'native-managed grace clears claimed');
+    assertEqual(env.scheduler.pendingCount(), 0, 'native-managed grace timer consumed');
+    assert(logs.some(msg => msg.includes(
+        '[surface-rotation-manager] route B: released claim (handoff grace)')),
+    'handoff grace release log');
     await controller.destroy();
+    assertEqual(env.calls.release, 1, 'native-managed destroy after grace no double release');
 }
 
-// 控制器：touch-mode=true（mutter 尚未翻转）停用同样跳过还原
+// 控制器：touch-mode=true（mutter 尚未翻转）停用同样跳过还原并延迟 release
 {
     const env = createFakeEnv({orientation: 'left-up'});
     const logs = [];
@@ -586,17 +654,67 @@ function createClock(start = 1000) {
     }));
     assertEqual(env.calls.apply.length, applyBefore, 'touch-mode skip deactivate no restore apply');
     assertEqual(appliedTransforms(env.calls.apply).includes(0), false, 'touch-mode skip deactivate no transform 0 apply');
-    assertEqual(env.calls.release, 1, 'touch-mode skip deactivate releases');
+    assertEqual(env.calls.release, 0, 'touch-mode skip deactivate defers release');
+    assertEqual(env.scheduler.pendingCount(), 1, 'touch-mode skip grace scheduled');
     assertEqual(env.unsubscribed, 1, 'touch-mode skip deactivate unsubscribes');
     assertEqual(status.active, false, 'touch-mode skip deactivate inactive');
-    assertEqual(status.claimed, false, 'touch-mode skip deactivate unclaimed');
+    assertEqual(status.claimed, true, 'touch-mode skip deactivate keeps claimed during grace');
     assertEqual(status.reason, 'touch-mode', 'touch-mode skip deactivate reason');
     assertEqual(status.appliedTransform, null, 'touch-mode skip deactivate clears applied');
     assertEqual(status.baseline, null, 'touch-mode skip deactivate clears baseline');
     assert(logs.some(msg => msg.includes(
         'route B: inactive (reason=touch-mode, restored=skipped-native, claimed=true)')),
     'touch-mode skip inactive transition log');
+    assertEqual(await env.scheduler.runNext(), true, 'touch-mode grace timer runs');
+    assertEqual(env.calls.release, 1, 'touch-mode grace releases once');
+    assertEqual(controller.getStatus().claimed, false, 'touch-mode grace clears claimed');
     await controller.destroy();
+    assertEqual(env.calls.release, 1, 'touch-mode destroy after grace no double release');
+}
+
+// 控制器：grace 期内重新激活 → 取消定时器、不重复 Claim、apply 正常
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    const logs = [];
+    const controller = new RotationController({...env.fakes, log: msg => logs.push(msg)});
+    await controller.update(eligibleInput());
+    assertEqual(env.calls.claim, 1, 'grace reactivation initial claim');
+    await controller.update(eligibleInput({mutter: {managed: true}}));
+    assertEqual(env.scheduler.pendingCount(), 1, 'grace reactivation timer pending');
+    const graceId = env.scheduler.scheduled[0].id;
+    const reactivated = await controller.update(eligibleInput());
+    assertEqual(reactivated.active, true, 'grace reactivation active');
+    assertEqual(reactivated.claimed, true, 'grace reactivation claimed');
+    assertEqual(env.calls.claim, 1, 'grace reactivation skips ClaimAccelerometer');
+    assertEqual(env.calls.apply.length, 2, 'grace reactivation applies normally');
+    assertEqual(env.scheduler.pendingCount(), 0, 'grace reactivation cancels timer');
+    assert(env.scheduler.cancelled.includes(graceId), 'grace reactivation cancelled handle');
+    assertEqual(await env.scheduler.runNext(), false, 'grace reactivation cancelled timer not run');
+    assertEqual(env.calls.release, 0, 'grace reactivation no release');
+    await controller.destroy();
+    assertEqual(env.calls.release, 1, 'grace reactivation destroy releases once');
+}
+
+// 控制器：grace 期内 destroy → 立即 release 一次，定时器不再触发
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    const logs = [];
+    const controller = new RotationController({...env.fakes, log: msg => logs.push(msg)});
+    await controller.update(eligibleInput());
+    await controller.update(eligibleInput({mutter: {managed: true}}));
+    assertEqual(env.scheduler.pendingCount(), 1, 'grace destroy timer pending');
+    const graceId = env.scheduler.scheduled[0].id;
+    const destroyPromise = controller.destroy();
+    assertEqual(env.scheduler.pendingCount(), 0, 'grace destroy cancels timer');
+    assert(env.scheduler.cancelled.includes(graceId), 'grace destroy cancelled handle');
+    const status = await destroyPromise;
+    assertEqual(env.calls.release, 1, 'grace destroy releases immediately once');
+    assertEqual(status.claimed, false, 'grace destroy clears claimed');
+    assertEqual(await env.scheduler.runNext(), false, 'grace destroy cancelled timer not run');
+    assertEqual(env.calls.release, 1, 'grace destroy no delayed release');
+    assert(logs.some(msg => msg.includes(
+        'route B: inactive (reason=destroyed, restored=none, claimed=true)')),
+    'grace destroy inactive log');
 }
 
 
@@ -612,7 +730,8 @@ function createClock(start = 1000) {
     const seq = env.calls.sequence.slice(seqBefore);
     assertEqual(env.calls.apply.length, applyBefore, 'locked deactivate no restore apply');
     assertEqual(seq.includes('apply:0'), false, 'locked deactivate no restore sequence');
-    assertEqual(env.calls.release, 1, 'locked deactivate releases');
+    assertEqual(env.calls.release, 1, 'locked deactivate releases immediately');
+    assertEqual(env.scheduler.pendingCount(), 0, 'locked deactivate schedules no grace');
     assertEqual(env.unsubscribed, 1, 'locked deactivate unsubscribes');
     assertEqual(locked.active, false, 'locked deactivate inactive');
     assertEqual(locked.claimed, false, 'locked deactivate unclaimed');

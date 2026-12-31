@@ -739,3 +739,21 @@ function rotate_to(transform) {
 
 **遗留观察**：iio-sensor-proxy 的 Claim 首次应答仍可能 >30 s（17:14:00）；路线 B 有 10 s 冷却重试兜底，原生路径（Mutter 25 s 超时）偶发 B 闸门仍是平台侧风险；后续可用 T-4.2 补证。
 
+### 18.7 真机三轮采样与 handoff grace 修正（2026-12-31，待复测）
+
+第 3 轮（`c1e8a24` 加载后）：用户横屏拔盖后原生自动旋转仍失效。新增 300 ms 采样（`watch-rotate.js`，300 s：代理方向 + `GetCurrentState` transform），用户按序列拔盖→转竖屏→转横屏→插盖（17:50:37 拔盖、17:51:03 插盖）：
+
+- 采样全程 `AccelerometerOrientation=normal`、`tilt=tilted-down`、`transform=0` 恒定——**代理完全没有输出方向变化**（同期 `/sys` 原始加速度值在变化）；路线 B 日志 `inactive (mutter-managed, restored=none)`（17:50:37）。即拔盖后原生路径拿不到方向数据。
+- 同期 17:40:11 上一会话曾出现 `Failed to claim accelerometer: AccessDenied Not Authorized: Sensor claim not allowed`（polkit `net.hadess.SensorProxy.claim-sensor`：`allow_active=yes / allow_inactive=no`；当时正在注销/切换会话，属会话非 active 时的拒绝）。
+- iio-sensor-proxy 源码（fork/3.9 结构，`/home/dingan/.hermes/cache/web/raw.githubusercontent.com-77723f7f26.md`）：
+  - 无 client 持有 claim 时 `client_release` 停掉传感器（`driver_set_polling(FALSE)`）；新 `Claim` 走 `start_sensor`，**应答要等 first reading**（`maybe_notify_sensor_startup_finished` → `finish_start_attempt` → reply）；first reading 不来则 Claim 一直挂起（解释 17:14:00 的 30 s 超时）。
+  - 传感器已被其他 client 持有时（`g_hash_table_size(ht) > 1` 且无 start attempt）→ 立即应答（"Client added while sensor is active already"）。
+  - Mutter `meta-orientation-manager.c`：`on_accelerometer_claimed` 失败只警告、`is_claimed=false` 且 `should_claim` 仍为 true，**不重试**；`sync_state` 仅在 `should_claim && is_claimed` 时处理 PropertiesChanged。
+- 竞态：拔盖时我们先 `Release` → 传感器被停 → Mutter 的 `Claim` 触发启动并等待 first reading → 可能无限挂起 → Mutter `is_claimed=false` 不重试；同时无活跃 claimant 时方向属性冻结 → 原生旋转死。
+
+修正（`handoff grace`）：`_shouldSkipRestore==='skipped-native'`（mutter 托管/拔盖交接）停用时**不立即 release**，保留 claim 2 s（`RELEASE_GRACE_MS=2000`，定时器可注入），让 Mutter 的 Claim 作为「运行中传感器的新增 client」即时应答；到期后入队 release 并记 `route B: released claim (handoff grace)`；grace 期内重新激活则取消定时器、复用仍持有的 claim；destroy 仍立即 release。单测 215 → 257；隔离 headless 重跑通过。
+
+**待复测**（F-6.20）：插盖→横屏/竖屏拔盖，原生自动旋转立即生效，无需重插拔或重登；日志应出现 `inactive (reason=mutter-managed, restored=..., claimed=true)` 后约 2 s 出现 `released claim (handoff grace)`。
+
+**上游缺陷记录**：iio-sensor-proxy 停/启后 first reading 缺失导致 Claim 挂起 + Mutter 不重试，是本机「拔盖后偶发不旋转」的根因层（KI-2 候选）；扩展侧只能避免触发它（handoff grace），不能修复代理。
+
