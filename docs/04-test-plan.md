@@ -229,19 +229,20 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 | F-6.3 | v2→旧布局 | `buildTemporaryRotation` 单屏重建字段正确；多逻辑显示器返回 `multi-monitor`；无 `is-current` 回退第一 mode；非法 transform 拒绝 | 单测通过（RB-9） |
 | F-6.4 | 激活不重复 apply | 目标 transform 等于当前 transform → 不发 `ApplyMonitorsConfig`，`active` 且 `appliedTransform` 正确 | 单测通过（RB-3） |
 | F-6.5 | 激活 / 方向跟随 | 激活时 apply 一次；方向事件 `left-up→normal` 依次 apply 1、0；相同 transform 不重复 apply | 单测通过（RB-4 / RB-5） |
-| F-6.6 | 停用顺序 | 无接管方时先 apply 还原 baseline 再 `ReleaseAccelerometer`；`mutter.managed=true` 或 `touch_mode=true`（原生接管/拔盖交接）跳过还原，仅 release；还原失败不抛出 | 单测通过（RB-6 / RB-7 / RB-11） |
+| F-6.6 | 停用顺序 | 无接管方且未锁定时先 apply 还原 baseline 再 `ReleaseAccelerometer`；`mutter.managed=true` / `touch_mode=true`（原生接管/拔盖交接）→ `skipped-native`，`orientation-lock=true` → `skipped-locked`，均只 release；还原失败不抛出 | 单测通过（RB-6 / RB-7 / RB-11 / RB-14 / RB-15） |
 | F-6.7 | 失败上限 | claim / apply 连续失败 3 次 → `stoppedReason='failure-limit'`，后续 `update` 不再尝试 | 单测通过（RB-8） |
 | F-6.8 | 隔离 headless | 扩展加载 ACTIVE、无 JS 错误；路线 B 状态可见；未触碰真实会话 | 见 `experiments/V0.4-headless/results.md` |
 | F-6.9 | 真机：插盖旋转 | Type Cover 在位、自动旋转开启 → 旋转平板，屏幕按方向旋转 | 待真机 |
 | F-6.10 | 真机：触摸坐标跟随 | 旋转后触摸位置与屏幕内容对应 | 待真机 |
 | F-6.11 | 真机：锁屏/解锁 | 锁屏时路线 B 停用并释放、transform 还原；解锁后重新接管 | 待真机 |
 | F-6.12 | 真机：拔盖让位 | 拔盖后 Mutter 接管，路线 B 停用并跳过还原（不双旋转、不覆盖 Mutter transform） | 待真机复测 |
-| F-6.13 | 真机：方向锁定 | 菜单「自动旋转」关闭 → 停用并还原；重新打开 → 接管 | 待真机 |
+| F-6.13 | 真机：方向锁定 | 菜单「自动旋转」关闭 → 停用并冻结当前朝向（不强制回正，与 GNOME 原生一致）；重新打开 → 接管 | 待真机复测 |
 | F-6.14 | 真机：不写 `monitors.xml` | 全流程 `~/.config/monitors.xml` 不创建 / 哈希不变 | 待真机 |
 | F-6.15 | 多显示器 | 接外接屏时路线 B 不启用，菜单显示「未启用（多显示器未启用）」 | 待真机（有条件时） |
 | F-6.16 | 真机：菜单与诊断呈现 | 诊断详情出现「路线 B」行；A 闸门接管时标题含「（路线 B 接管）」、引导句为接管说明；诊断报告含「路线 B:」节 | 待真机目视 |
 | F-6.17 | T-4.2（可选补验） | B 闸门态下独立 sender 认领能读方向并 apply 临时旋转 | 待真机，脚本 `experiments/T-4/t42-bgate-client.js` |
-| F-6.18 | 真机首轮回归复测 | (a) 插盖旋转重新生效；(b) 菜单「自动旋转」关→开 + 拔盖后原生自动旋转仍有效、无需重插拔；(c) 无 `claim failed (…): 已到超时限制` 连续失败 | 待真机复测（见 `docs/00-baseline.md` §18.5） |
+| F-6.18 | 真机首轮回归复测 | (a) 插盖旋转重新生效；(b) 菜单「自动旋转」关→开 + 拔盖后原生自动旋转仍有效、无需重插拔；(c) 无 `claim failed (…): 已到超时限制` 连续失败 | 部分通过（插盖旋转、关开切换、拔盖都走通）；见 §18.6 |
+| F-6.19 | 真机二轮复测 | 插盖旋转到竖屏 → 关自动旋转（冻结，不回正）→ 开 → 拔盖竖屏：原生自动旋转立即生效、无需重插拔；无 `skipped-native` 之外的异常 | 待真机复测（见 `docs/00-baseline.md` §18.6） |
 
 ---
 

@@ -44,6 +44,8 @@
 - [x] V0.4 隔离 headless 验证（2026-12-31，baseline §18.2，`experiments/V0.4-headless/results.md`）：ACTIVE 加载、A 闸门激活并 Claim、方向事件 → temporary transform 0→1、不写 `monitors.xml`、锁屏/disable release+还原、解锁恢复接管；Hermes 独立重跑一致
 - [x] V0.4 文档同步：`docs/01` §4.4（B1–B9）、`docs/02` §2/§6.4、`docs/03` §9（RB-1..10）、`docs/04` F-6 验收表与验收总表、`docs/00-baseline.md` §18、`README`、`memory-bank/*`
 - [x] V0.4 真机首轮反馈修正（2026-12-31，baseline §18.5）：停用时若原生已接管或拔盖交接（`mutter.managed===true || touch_mode===true`）跳过 baseline 还原（`restored=skipped-native`）只 release，baseline 每次激活重捕获；传感器调用超时 5 s→30 s、claim 返回后按最近输入复验、claim 失败 10 s 冷却；状态迁移日志（active/apply/restore/inactive）；单测 129→198；`check.sh` 全绿
+- [x] V0.4 真机二轮反馈修正（2026-12-31，baseline §18.6）：`orientation-lock=true` 停用不再还原 baseline（`restored=skipped-locked`，与 GNOME 原生「锁定=冻结朝向」一致，避免 lock 切换瞬间与 Mutter 认领竞争导致拔盖后原生不转）；单测 198→215；headless 重跑通过
+- [ ] V0.4 二轮反馈复测（F-6.19）：插盖竖屏 → 关自动旋转（冻结不回正）→ 开 → 拔盖竖屏：原生自动旋转立即生效
 - [ ] V0.4 首轮反馈复测（F-6.18）：插盖旋转恢复；「自动旋转」关→开 + 拔盖后原生自动旋转无需重插拔；无 `claim failed ... 已到超时限制`
 - [ ] 修正后 BPF 实机复核（接入 Type Cover 后 `install-hid-bpf.sh --check` 显示 `已生效`，双指/三指可用）与扩展新菜单项重登后显示；观察 `SET_REPORT(8)` 是否回归 ep0 卡死
 - [ ] 顶栏位置设置残余复核（F-3.6）：锁屏/解锁后按位置重建与动作剩余次数逐项确认（用户会话左/右切换已实测）

@@ -393,7 +393,7 @@ function createClock(start = 1000) {
     await controller.destroy();
 }
 
-// 控制器：停用先还原 baseline 再 release；A 闸门→非闸门
+// 控制器：锁屏停用先还原 baseline 再 release（lock=false/touchMode=false/mutter=false）
 {
     const env = createFakeEnv({orientation: 'left-up'});
     const logs = [];
@@ -402,22 +402,22 @@ function createClock(start = 1000) {
     assert(logs.some(msg => msg.includes('route B: apply transform=1')), 'apply transition log');
     assert(logs.some(msg => msg.includes('route B: active (orientation=left-up, transform=1, baseline=0)')), 'active transition log');
     const seqBefore = env.calls.sequence.length;
-    const status = await controller.update(eligibleInput({policy: {lock: true}}));
+    const status = await controller.update(eligibleInput({screenLocked: true}));
     const seq = env.calls.sequence.slice(seqBefore);
     const restoreIndex = seq.indexOf('apply:0');
     const releaseIndex = seq.indexOf('release');
-    assert(restoreIndex >= 0, 'deactivate restores baseline');
-    assert(releaseIndex >= 0, 'deactivate releases');
-    assert(restoreIndex < releaseIndex, 'deactivate restore before release');
-    assertEqual(env.calls.release, 1, 'deactivate release once');
-    assertEqual(env.unsubscribed, 1, 'deactivate unsubscribes');
-    assertEqual(status.active, false, 'deactivate status inactive');
-    assertEqual(status.claimed, false, 'deactivate status unclaimed');
-    assertEqual(status.reason, 'orientation-locked', 'deactivate reason recorded');
-    assertEqual(status.appliedTransform, 0, 'deactivate applied back to baseline');
-    assertEqual(status.baseline, null, 'deactivate clears baseline');
+    assert(restoreIndex >= 0, 'screen-lock deactivate restores baseline');
+    assert(releaseIndex >= 0, 'screen-lock deactivate releases');
+    assert(restoreIndex < releaseIndex, 'screen-lock restore before release');
+    assertEqual(env.calls.release, 1, 'screen-lock deactivate release once');
+    assertEqual(env.unsubscribed, 1, 'screen-lock deactivate unsubscribes');
+    assertEqual(status.active, false, 'screen-lock deactivate status inactive');
+    assertEqual(status.claimed, false, 'screen-lock deactivate status unclaimed');
+    assertEqual(status.reason, 'screen-locked', 'screen-lock deactivate reason recorded');
+    assertEqual(status.appliedTransform, 0, 'screen-lock deactivate applied back to baseline');
+    assertEqual(status.baseline, null, 'screen-lock deactivate clears baseline');
     assert(logs.some(msg => msg.includes('route B: restore baseline=0')), 'restore transition log');
-    assert(logs.some(msg => msg.includes('route B: inactive (reason=orientation-locked, restored=0, claimed=true)')), 'inactive transition log');
+    assert(logs.some(msg => msg.includes('route B: inactive (reason=screen-locked, restored=0, claimed=true)')), 'inactive transition log');
     await controller.destroy();
 }
 
@@ -599,6 +599,45 @@ function createClock(start = 1000) {
     await controller.destroy();
 }
 
+
+// 控制器：方向锁定（orientation-lock）停用不还原 baseline，仅 release；解锁后重新捕获 baseline
+{
+    const env = createFakeEnv({orientation: 'left-up'});
+    const logs = [];
+    const controller = new RotationController({...env.fakes, log: msg => logs.push(msg)});
+    await controller.update(eligibleInput());
+    const applyBefore = env.calls.apply.length;
+    const seqBefore = env.calls.sequence.length;
+    const locked = await controller.update(eligibleInput({policy: {lock: true}}));
+    const seq = env.calls.sequence.slice(seqBefore);
+    assertEqual(env.calls.apply.length, applyBefore, 'locked deactivate no restore apply');
+    assertEqual(seq.includes('apply:0'), false, 'locked deactivate no restore sequence');
+    assertEqual(env.calls.release, 1, 'locked deactivate releases');
+    assertEqual(env.unsubscribed, 1, 'locked deactivate unsubscribes');
+    assertEqual(locked.active, false, 'locked deactivate inactive');
+    assertEqual(locked.claimed, false, 'locked deactivate unclaimed');
+    assertEqual(locked.reason, 'orientation-locked', 'locked deactivate reason');
+    assertEqual(locked.appliedTransform, null, 'locked deactivate clears applied');
+    assertEqual(locked.baseline, null, 'locked deactivate clears baseline');
+    assert(logs.some(msg => msg.includes(
+        'route B: inactive (reason=orientation-locked, restored=skipped-locked, claimed=true)')),
+    'locked inactive transition log');
+
+    // 锁定停用未回正：当前 logical transform 仍为 route B 之前应用的 1；解锁后重新捕获 baseline=1
+    env.setState(makeState({logical: [{connector: 'eDP-1', transform: 1}]}));
+    const unlocked = await controller.update(eligibleInput({policy: {lock: false}}));
+    assertEqual(unlocked.active, true, 'unlock reactivation active');
+    assertEqual(unlocked.claimed, true, 'unlock reactivation claimed');
+    assertEqual(unlocked.baseline, 1, 'unlock reactivation recaptures current transform baseline');
+    assertEqual(unlocked.appliedTransform, 1, 'unlock reactivation applied current transform');
+    assertEqual(env.calls.apply.length, applyBefore, 'unlock reactivation same transform skips apply');
+    assertEqual(env.calls.claim, 2, 'unlock reactivation claims again');
+    assert(logs.some(msg => msg.includes(
+        'route B: active (orientation=left-up, transform=1, baseline=1)')),
+    'unlock reactivation active log');
+    await controller.destroy();
+}
+
 // 控制器：destroy 时 mutter 已托管同样跳过还原
 {
     const env = createFakeEnv({orientation: 'left-up'});
@@ -629,7 +668,7 @@ function createClock(start = 1000) {
     const first = await controller.update(eligibleInput());
     assertEqual(first.baseline, 0, 'baseline first activation');
     assertEqual(first.appliedTransform, 1, 'baseline first apply');
-    const afterFirst = await controller.update(eligibleInput({policy: {lock: true}}));
+    const afterFirst = await controller.update(eligibleInput({screenLocked: true}));
     assertEqual(afterFirst.baseline, null, 'baseline cleared after first deactivate');
     assertEqual(appliedTransforms(env.calls.apply).slice(-1)[0], 0, 'first deactivate restores old baseline');
 
@@ -638,7 +677,7 @@ function createClock(start = 1000) {
     assertEqual(second.active, true, 'reactivation active');
     assertEqual(second.baseline, 2, 'reactivation recaptures current transform as baseline');
     assertEqual(second.appliedTransform, 1, 'reactivation applies orientation transform');
-    const afterSecond = await controller.update(eligibleInput({policy: {lock: true}}));
+    const afterSecond = await controller.update(eligibleInput({screenLocked: true}));
     assertEqual(afterSecond.baseline, null, 'baseline cleared after second deactivate');
     assertEqual(appliedTransforms(env.calls.apply).slice(-1)[0], 2, 'second deactivate restores new baseline');
     await controller.destroy();

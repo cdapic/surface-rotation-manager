@@ -715,3 +715,27 @@ function rotate_to(transform) {
 
 **待复测**：F-6.18（插盖旋转重新生效；「自动旋转」关→开 + 拔盖后原生自动旋转无需重插拔；无新的 `claim failed ... 已到超时限制`）。
 
+### 18.6 真机二轮反馈与修正（2026-12-31，待复测）
+
+第 2 轮真机（会话 PID 120556，重登加载 `a05aec4` 后）verified：插盖旋转（17:15:41 `apply transform=1`）、锁屏前路径、关/开切换、拔盖 `inactive (mutter-managed, restored=skipped-native)` 均按预期出现在日志；但用户在「插盖竖屏 → 关自动旋转（本扩展 `restore baseline=0` 回正）→ 开 → 拔盖竖屏」后发现**拔盖状态下自动旋转开着、屏幕不转**。
+
+当轮日志要点：
+
+| 时间 | 事件 |
+|---|---|
+| 17:14:00 | `claim failed (1/3): 已到超时限制` —— 30 s 超时仍超时一次（iio-sensor-proxy Claim 首次应答 >30 s）；17:14:30 冷却后重试 `active` |
+| 17:16:05 | `apply transform=1`（插盖竖屏） |
+| 17:16:07–08 | 自动旋转关 → `restore baseline=0` → `inactive (orientation-locked, restored=0)`（回正） |
+| 17:16:15 | `state S_OK`（mutter managed=true, policy blocked-by-lock）—— 我们在 lock 关瞬时发了 temporary apply 0，Mutter 同一窗口已接管 |
+| 17:16:16 | 拔盖（external-keyboard=false）；17:16:24 自动旋转开；用户竖屏手持 → 屏幕未转 |
+| 17:16:39 | 插盖后 route B `active (orientation=normal, transform=0, baseline=0)` |
+| 17:17:38 之后 | 再转竖屏 → `apply transform=1` 正常；拔盖 `skipped-native` 正常；关/开 `restore 0`/`apply 1` 正常 |
+
+判断：路线 B 在 `orientation-lock=true` 时强制 `ApplyMonitorsConfig(0)` 回正，与 GNOME 原生语义（锁定=冻结当前朝向）不一致；且该 apply 发生在 Mutter 认领（orientation 管理状态切换）的同一时间窗口（17:16:08 apply 0，17:16:15 mutter managed 变 true，之后 lock 解除时 Mutter `OrientationManager` 认为朝向未变而不重新应用），造成拔盖原生路径不转。用户确认当时「拔盖、竖屏手持」。
+
+修正：`_shouldSkipRestore` 增加一类 —— `orientation-lock=true` 时停用也跳过还原（`restored=skipped-locked`，只 release），与 GNOME 原生一致不再强制回正；原生接管/拔盖交接仍 `skipped-native`；仅在无接管方且未锁定时（锁屏/disable/健康异常）还原 baseline。单测 198 → 215；隔离 headless 重跑通过（17:31）。
+
+**待复测**（F-6.19）：插盖竖屏 → 关自动旋转（应**冻结**当前朝向，不再回正）→ 开 → 拔盖竖屏：原生自动旋转立即生效、无需重插拔。
+
+**遗留观察**：iio-sensor-proxy 的 Claim 首次应答仍可能 >30 s（17:14:00）；路线 B 有 10 s 冷却重试兜底，原生路径（Mutter 25 s 超时）偶发 B 闸门仍是平台侧风险；后续可用 T-4.2 补证。
+

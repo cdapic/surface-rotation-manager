@@ -78,7 +78,7 @@
 - `extension.js`：`_extensionSettings = this.getSettings()`（与方向锁 `_settings` 分开）；监听 `changed::panel-position`，先 disable 旧 indicator 再重建并恢复快照/剩余次数；`disable()` 断开设置信号并置空。装配 `PrivilegedActions` 与 `onRestartSensorProxy`；`_updateRemaining()` 刷新两动作次数。
 - `prefs.js` + `schemas/`：顶栏图标位置设置（左侧/右侧，默认右侧），选择即写入生效；`metadata.json` 含 `settings-schema`；编译产物 `gschemas.compiled` 已 gitignore。
 - `scripts/install-privileged.sh`：安装/卸载/检查受限 Polkit 规则（需管理员）。
-- `tests/healthModel.test.js` 64 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 31 项；`tests/touchpadProbe.test.js` 28 项；`tests/rotationController.test.js` 198 项；`scripts/check.sh` 通过。
+- `tests/healthModel.test.js` 64 项；`tests/recovery.test.js` 226 项；`tests/privileged.test.js` 31 项；`tests/touchpadProbe.test.js` 28 项；`tests/rotationController.test.js` 215 项；`scripts/check.sh` 通过。
 - `lib/rotationController.js`（V0.4 路线 B）：纯函数 `orientationToTransform` / `shouldActivate` / `buildTemporaryRotation` + 注入式 `RotationController`（唯一 Claim/Release 与 `ApplyMonitorsConfig` 出口，异步，串行 Promise 队列，无定时器）；`extension.js` `_rotationInput` / `_updateRotationController` / `Main.sessionMode` `updated` 监听，`disable()` 调 `destroy()`；`indicator.js` 诊断详情「路线 B」行与接管文案/图标；`diagnostics.js` 追加「路线 B:」节。
 - git 已初始化（分支 `main`）。
 
