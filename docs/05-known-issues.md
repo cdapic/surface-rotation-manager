@@ -121,5 +121,4 @@ input: Microsoft Surface Keyboard Mouse ... /1-7:1.3/0003:045E:09B5.000F/input/i
   - `/usr/share/libinput/30-vendor-microsoft.quirks` 的 `[Microsoft Surface Keyboard]` 把 `Microsoft Surface *Keyboard` 标为 `AttrKeyboardIntegration=internal`，因此受 SW_TABLET_MODE 挂起影响。
   - journal：无 Type Cover 拔插事件时仍出现 `notify::touch-mode=true`（如 15:07:36、15:08:31、15:08:55），随后数秒回落 `false` —— 固件 `VGBS`（Intel HID）在竖屏/平板姿态下报 tablet 模式并在 `SW_TABLET_MODE` 上抖动。
 - 与本扩展关系：非 V0.4 代码引起；但 `touch-mode=true` 抖动会让路线 B 按设计（要求 `touch_mode=false`）让位给 Mutter，可能导致偶发「竖屏转不回横屏」。
-- 可选规避（未实施，需用户同意）：`/etc/libinput/local-overrides.quirks` 增加
-  `[Microsoft Surface Keyboard: do not suspend]` / `MatchName=Microsoft Surface *Keyboard` / `ModelTabletModeNoSuspend=1`，让 libinput 在 tablet-mode 下不挂起 Type Cover 键盘（需重登或重插生效；影响范围仅该键盘）。
+- 可选规避（已实施，2026-01-01 20:00，用户同意）：`/etc/libinput/local-overrides.quirks` 增加 `[Microsoft Surface Keyboard: do not suspend in tablet mode]` / `MatchName=Microsoft Surface *Keyboard` / `ModelTabletModeNoSuspend=1`；`libinput quirks list /dev/input/event3` 已确认 `ModelTabletModeNoSuspend=1` 生效。待用户重登后验证竖屏插盖键盘可用；不改 `touch-mode` 本身，仅让 libinput 不挂起该键盘。
