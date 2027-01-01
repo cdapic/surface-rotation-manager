@@ -98,3 +98,28 @@ input: Microsoft Surface Keyboard Mouse ... /1-7:1.3/0003:045E:09B5.000F/input/i
 - 确认是否每次插盖唤醒必现，或与 USB 枚举状态/热插拔次数相关。
 - 评估 `usbhid` / `hid-multitouch` 的 reset、unbind-rebind（需 root）或内核参数是否可规避。
 - 本工具后续可在状态探测中识别「Type Cover 键盘在位但 Mouse/Touchpad 缺失」并提示用户重插；不在 V0.x 自动修复。
+
+---
+
+## KI-2 iio-sensor-proxy 读数管线停摆 / Claim 挂起（平台缺陷，2026-12-31 起多轮取证）
+
+- 现象：Type Cover 插/拔或转屏后，屏幕不再随方向旋转（原生与路线 B 都不转）；「插盖」或「开关一次自动旋转」可恢复。
+- 证据：
+  - 系统总线 `dbus-monitor`（2026-01-01 14:45:31–14:48:28）：拔盖时 Mutter `ClaimAccelerometer` 25 ms 内成功返回，但该窗口内 iio-sensor-proxy **无任何 `AccelerometerOrientation` 的 PropertiesChanged**；300 ms 采样方向恒 `normal`、transform 恒 0；直到 14:48:28 才恢复读数（仅 `AccelerometerTilt`）。
+  - T-1（`experiments/T-1/results.md`）：锁屏释放 → 挂起 → 唤醒后 IIO buffer ≥197 s 无样本，Claim 等 first reading 至 25 s 超时。
+  - 源码（iio-sensor-proxy）：无 client 时 `client_release` 停传感器；新 Claim 走 `start_sensor` 并等 first reading 才应答；已有 client 时 Claim 立即应答。Mutter `meta-orientation-manager.c`：Claim 失败只警告、`is_claimed=false`，`should_claim` 不变则不重试。
+- 扩展侧缓解（V0.4，`902f5c1`）：会话存续期间保留 dormant claim（原生交接/方向锁定停用不 release，只有 destroy/failure-limit/多屏/传感器异常才 release），避免 Claim/Release 循环把读数管线打进停摆。
+- 未根治：代理侧停摆本身；若再复现，用 `dbus-monitor --system` + `watch-rotate` 采样定位是否又进入停摆。
+
+---
+
+## KI-3 竖屏插盖时 Type Cover 键盘失效 / 平板模式开关抖动（平台行为）
+
+- 现象：竖屏（portrait）时插回 Type Cover，键盘不工作（触控、触屏正常）；横屏插盖则正常；且竖屏使用期间 seat `touch-mode`（来自 `Intel HID switches` `SW_TABLET_MODE`）会短时抖动为 `true` 再回落。
+- 证据（2026-01-01，`libinput debug-events --verbose` + journal）：
+  - 竖屏插盖后按键盘：`event3 Microsoft Surface Keyboard KEYBOARD_KEY *** (-1) pressed/released` —— libinput 在 tablet-mode 下**挂起内部键盘**，按键被过滤（`tablet-mode: suspending device`）；内核枚举正常（`input: Microsoft Surface Keyboard as .../1-7:1.0/...`，无 USB 报错）。
+  - `/usr/share/libinput/30-vendor-microsoft.quirks` 的 `[Microsoft Surface Keyboard]` 把 `Microsoft Surface *Keyboard` 标为 `AttrKeyboardIntegration=internal`，因此受 SW_TABLET_MODE 挂起影响。
+  - journal：无 Type Cover 拔插事件时仍出现 `notify::touch-mode=true`（如 15:07:36、15:08:31、15:08:55），随后数秒回落 `false` —— 固件 `VGBS`（Intel HID）在竖屏/平板姿态下报 tablet 模式并在 `SW_TABLET_MODE` 上抖动。
+- 与本扩展关系：非 V0.4 代码引起；但 `touch-mode=true` 抖动会让路线 B 按设计（要求 `touch_mode=false`）让位给 Mutter，可能导致偶发「竖屏转不回横屏」。
+- 可选规避（未实施，需用户同意）：`/etc/libinput/local-overrides.quirks` 增加
+  `[Microsoft Surface Keyboard: do not suspend]` / `MatchName=Microsoft Surface *Keyboard` / `ModelTabletModeNoSuspend=1`，让 libinput 在 tablet-mode 下不挂起 Type Cover 键盘（需重登或重插生效；影响范围仅该键盘）。
