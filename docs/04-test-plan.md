@@ -232,19 +232,19 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 | F-6.6 | 停用顺序 | 无接管方且未锁定时先 apply 还原 baseline 再 `ReleaseAccelerometer`；`mutter.managed=true` / `touch_mode=true` → `skipped-native`、`orientation-lock=true` → `skipped-locked`，两者停用时保留 dormant claim（不 release，下次激活复用）；destroy / failure-limit / multi-monitor / broken 立即 release；还原失败不抛出 | 单测通过（RB-6 / RB-7 / RB-11 / RB-14 / RB-15 / RB-16） |
 | F-6.7 | 失败上限 | claim / apply 连续失败 3 次 → `stoppedReason='failure-limit'`，后续 `update` 不再尝试 | 单测通过（RB-8） |
 | F-6.8 | 隔离 headless | 扩展加载 ACTIVE、无 JS 错误；路线 B 状态可见；未触碰真实会话 | 见 `experiments/V0.4-headless/results.md` |
-| F-6.9 | 真机：插盖旋转 | Type Cover 在位、自动旋转开启 → 旋转平板，屏幕按方向旋转 | 待真机 |
-| F-6.10 | 真机：触摸坐标跟随 | 旋转后触摸位置与屏幕内容对应 | 待真机 |
-| F-6.11 | 真机：锁屏/解锁 | 锁屏时路线 B 停用并释放、transform 还原；解锁后重新接管 | 待真机 |
-| F-6.12 | 真机：拔盖让位 | 拔盖后 Mutter 接管，路线 B 停用并跳过还原（不双旋转、不覆盖 Mutter transform） | 待真机复测 |
-| F-6.13 | 真机：方向锁定 | 菜单「自动旋转」关闭 → 停用并冻结当前朝向（不强制回正，与 GNOME 原生一致）；重新打开 → 接管 | 待真机复测 |
-| F-6.14 | 真机：不写 `monitors.xml` | 全流程 `~/.config/monitors.xml` 不创建 / 哈希不变 | 待真机 |
+| F-6.9 | 真机：插盖旋转 | Type Cover 在位、自动旋转开启 → 旋转平板，屏幕按方向旋转 | 通过（真机 `apply transform=1`、屏幕跟随） |
+| F-6.10 | 真机：触摸坐标跟随 | 旋转后触摸位置与屏幕内容对应 | 待补充确认 |
+| F-6.11 | 真机：锁屏/解锁 | 锁屏时路线 B 停用并释放、transform 还原；解锁后重新接管 | 通过（用户确认锁屏解锁后插拔盖自动旋转正常） |
+| F-6.12 | 真机：拔盖让位 | 拔盖后 Mutter 接管，路线 B 停用并跳过还原（不双旋转、不覆盖 Mutter transform） | 通过（横/竖屏拔盖原生跟随，多轮复测） |
+| F-6.13 | 真机：方向锁定 | 菜单「自动旋转」关闭 → 停用并冻结当前朝向（不强制回正，与 GNOME 原生一致）；重新打开 → 接管 | 通过（二轮修正后用户确认关→冻结、开→接管可用） |
+| F-6.14 | 真机：不写 `monitors.xml` | 全流程 `~/.config/monitors.xml` 不创建 / 哈希不变 | 待复核 |
 | F-6.15 | 多显示器 | 接外接屏时路线 B 不启用，菜单显示「未启用（多显示器未启用）」 | 待真机（有条件时） |
-| F-6.16 | 真机：菜单与诊断呈现 | 诊断详情出现「路线 B」行；A 闸门接管时标题含「（路线 B 接管）」、引导句为接管说明；诊断报告含「路线 B:」节 | 待真机目视 |
+| F-6.16 | 真机：菜单与诊断呈现 | 诊断详情出现「路线 B」行；A 闸门接管时标题含「（路线 B 接管）」、引导句为接管说明；诊断报告含「路线 B:」节 | 待目视确认 |
 | F-6.17 | T-4.2（可选补验） | B 闸门态下独立 sender 认领能读方向并 apply 临时旋转 | 待真机，脚本 `experiments/T-4/t42-bgate-client.js` |
 | F-6.18 | 真机首轮回归复测 | (a) 插盖旋转重新生效；(b) 菜单「自动旋转」关→开 + 拔盖后原生自动旋转仍有效、无需重插拔；(c) 无 `claim failed (…): 已到超时限制` 连续失败 | 部分通过（插盖旋转、关开切换、拔盖都走通）；见 §18.6 |
-| F-6.19 | 真机二轮复测 | 插盖旋转到竖屏 → 关自动旋转（冻结，不回正）→ 开 → 拔盖竖屏：原生自动旋转立即生效、无需重插拔；无 `skipped-native` 之外的异常 | 待真机复测（见 `docs/00-baseline.md` §18.6） |
+| F-6.19 | 真机二轮复测 | 插盖旋转到竖屏 → 关自动旋转（冻结，不回正）→ 开 → 拔盖竖屏：原生自动旋转立即生效、无需重插拔；无 `skipped-native` 之外的异常 | 通过（冻结语义 + 后续 keep-claim 修复合入） |
 | F-6.20 | 真机三轮复测 | 插盖状态下拔盖→（横/竖屏）原生自动旋转立即生效（`handoff grace` 期后 `released claim (handoff grace)`），无需重插拔、无需重登 | 未通过：拔盖后横→竖不旋转；dbus-monitor 证 Mutter claim 25 ms 成功、代理 30 s 无 PropertiesChanged（读数停摆）→ 改为 keep-claim（§18.8） |
-| F-6.21 | 真机四轮复测 | 会话内拔盖/转屏/插回反复多次：原生与路线 B 均能持续跟随；不再出现方向冻结；锁屏/解锁后恢复 | 待真机复测（见 `docs/00-baseline.md` §18.8） |
+| F-6.21 | 真机四轮复测 | 会话内拔盖/转屏/插回反复多次：原生与路线 B 均能持续跟随；不再出现方向冻结；锁屏/解锁后恢复 | 部分通过：锁屏解锁后正常、大多轮次正常；「竖屏转横屏」约 1/3 偶发不跟随（疑似竖屏固件 SW_TABLET_MODE 抖动，见 KI-3，待观察） |
 
 ---
 

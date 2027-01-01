@@ -4,7 +4,7 @@
 
 1. 读 `CLAUDE.md` 与 `memory-bank/progress.md`。
 2. 读 `docs/00-baseline.md` §9–§15、§18（T 系列与 V0.4 已验证结论）。
-3. V0.1–V0.3 已验收；V0.4 路线 B 已实现（单测 129 项 + 隔离 headless 通过，`docs/00-baseline.md` §18），已部署用户副本待重登；剩余为真机验收 F-6.9–F-6.17（§18.3）。
+3. V0.1–V0.3 已验收；V0.4 路线 B 已实现并真机验证主要项通过（`docs/00-baseline.md` §18），遗留偶发「竖屏转横屏 1/3」观察项与几项待补确认（见下一步）；v0.4 收尾后已合入 main 并 push。
 4. 无系统待清理改动；无采样进程；系统无 debug drop-in。
 
 ## 当前阶段
@@ -32,8 +32,8 @@
 
 ## 下一步动作
 
-1. V0.4 真机验收（`docs/04-test-plan.md` F-6.9–F-6.17，`docs/00-baseline.md` §18.3）：用户重登加载 V0.4 用户副本后逐项验证插盖旋转/触摸、锁屏解锁、拔盖让位、方向锁定、多显示器、`monitors.xml`、菜单呈现。
-2. 可选补验 T-4.2（B 闸门态下独立 sender 认领，脚本 `experiments/T-4/t42-bgate-client.js`）。
+1. V0.4 遗留观察：竖屏转横屏约 1/3 偶发不跟随（疑似竖屏下固件 `SW_TABLET_MODE` 抖动使 `touch_mode` 短时为 true、路线 B 让位给 Mutter；复现时记时间点，看 journal 后决定是否加去抖）。
+2. 待补真机确认：F-6.10 触摸坐标、F-6.14 `monitors.xml`、F-6.15 多显示器、F-6.16 菜单目视；可选 T-4.2（`experiments/T-4/t42-bgate-client.js`）。
 3. 可选补验：真机复现 B 闸门（锁屏 + 挂起/唤醒）以实测 V0.3 F-2.9 `success` 路径（当前由单测覆盖）。
 4. 顶栏图标位置设置已部署并在用户会话实测（2026-12-28，F-3.6）：`panel-position=left` 写入，重登后加载正常（`docs/00-baseline.md` §16）；残余复核为锁屏/解锁重建与动作剩余次数。
 5. 系统现状：受限 Polkit 规则已安装（`install-privileged.sh --check` 可查）；临时验收驱动已移除；KI-1 HID-BPF 已安装生效（`install-hid-bpf.sh --check` 可查）。当前 T-4 后为拔盖态（`touch_mode=true`/`managed=true`），用户可插回。

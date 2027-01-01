@@ -779,3 +779,11 @@ function rotate_to(transform) {
 
 **待复测**（F-6.21）：会话内插/拔盖与转屏反复多次（含拔盖竖屏、横屏、插回），原生与路线 B 都能持续跟随；不再出现方向冻结；锁屏/解锁后也能恢复。
 
+### 18.9 V0.4 真机收尾结论（2026-01-01）
+
+- 真机通过：插盖旋转（F-6.9）；锁屏/解锁后插拔盖自动旋转正常（F-6.11）；拔盖让位/横竖屏原生跟随（F-6.12，keep-claim 后）；方向锁定关=冻结当前朝向、开=接管（F-6.13/F-6.19）。
+- 部分通过：F-6.21——「竖屏转横屏」约 1/3 偶发不跟随（用户试 3 次 1 次失败），疑似竖屏下固件 `SW_TABLET_MODE` 短抖使 `touch_mode` 暂为 true、路线 B 让位给 Mutter 所致；后续复现时记时间点再定是否加去抖。
+- 非本扩展问题（KI-3）：竖屏（side up）时 Type Cover 固件自停键盘/触摸板（背光灭），横屏恢复（linux-surface#735 `ABS_MISC` `0x53`）；libinput quirk 尝试无效已回滚（`/etc/libinput/local-overrides.quirks` 已删）。
+- 代码/文档状态：分支 `feat/v0.4-route-b` 合入 main，两个仓库均 push；rotationController 单测 242，`check.sh` 全绿；用户副本已部署 V0.4（`902f5c1` 起）。
+- 待补：F-6.10 触摸坐标、F-6.14 `monitors.xml`、F-6.15 多显示器、F-6.16 菜单目视、F-6.17 T-4.2。
+

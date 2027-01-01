@@ -47,12 +47,12 @@
 - [x] V0.4 真机二轮反馈修正（2026-12-31，baseline §18.6）：`orientation-lock=true` 停用不再还原 baseline（`restored=skipped-locked`，与 GNOME 原生「锁定=冻结朝向」一致，避免 lock 切换瞬间与 Mutter 认领竞争导致拔盖后原生不转）；单测 198→215；headless 重跑通过
 - [x] V0.4 真机三轮采样与 handoff grace 修正（2026-12-31，baseline §18.7）：300 ms 采样证实拔盖后 `AccelerometerOrientation` 恒为 normal（代理停/启后 first reading 缺失→Claim 挂起；Mutter 失败后不重试）；原生交接停用时保留 claim 2 s（`RELEASE_GRACE_MS=2000`）再 release，让 Mutter Claim 落在运行中传感器上即时应答；grace 内重新激活复用 claim；单测 215→257
 - [x] V0.4 真机四轮取证与 keep-claim 修正（2026-01-01，baseline §18.8）：dbus-monitor 证 14:46:25 Mutter claim 25 ms 成功、代理 14:45:31–14:48:28 无方向输出（读数停摆，疑 Claim/Release 循环触发）；改为会话存续期间保留 dormant claim（skipped-native / skipped-locked 停用不 release，仅 destroy/failure-limit/多屏/传感器异常 release），删除 handoff grace 定时器；单测 242
-- [ ] V0.4 四轮复测（F-6.21）：会话内插/拔盖/转屏反复多次均持续跟随；不再方向冻结；锁屏解锁后恢复
-- [ ] V0.4 首轮反馈复测（F-6.18）：插盖旋转恢复；「自动旋转」关→开 + 拔盖后原生自动旋转无需重插拔；无 `claim failed ... 已到超时限制`
+- [x] V0.4 真机结果汇总（2026-01-01，baseline §18.9）：插盖旋转（F-6.9）、锁屏解锁（F-6.11）、拔盖让位（F-6.12）、方向锁定冻结（F-6.13/F-6.19）均通过；F-6.21 部分通过（「竖屏转横屏」约 1/3 偶发不跟随，疑似固件 SW_TABLET_MODE 抖动，待观察）；竖屏插盖 Type Cover 键盘/触摸板失效确认为固件 side-up 停用（KI-3，非本扩展问题）
+- [ ] V0.4 遗留（观察/待补）：F-6.10 触摸坐标、F-6.14 monitors.xml、F-6.15 多显示器、F-6.16 菜单目视、F-6.17 T-4.2；「竖屏转横屏」偶发 1/3（复现记时间点后决定是否给路线 B 对 touch-mode 抖动加去抖）
 - [ ] 修正后 BPF 实机复核（接入 Type Cover 后 `install-hid-bpf.sh --check` 显示 `已生效`，双指/三指可用）与扩展新菜单项重登后显示；观察 `SET_REPORT(8)` 是否回归 ep0 卡死
 - [ ] 顶栏位置设置残余复核（F-3.6）：锁屏/解锁后按位置重建与动作剩余次数逐项确认（用户会话左/右切换已实测）
-- [ ] V0.4 真机验收（`docs/04-test-plan.md` F-6.9–F-6.17，见 `docs/00-baseline.md` §18.3）：插盖旋转与触摸坐标、锁屏/解锁、拔盖让位、方向锁定、多显示器、`monitors.xml` 不写、菜单呈现；可选 T-4.2
-- [ ] 重登加载已部署的 V0.4 用户副本（见 `docs/00-baseline.md` §18）
+- [x] V0.4 真机验收（F-6.9–F-6.21，2026-01-01，见 `docs/00-baseline.md` §18.9）：主要项通过（插盖旋转、锁屏解锁、拔盖让位、方向锁定冻结）；剩余为待补确认与偶发观察项（见上一行）
+- [x] 用户副本已部署 V0.4 并经多轮真机重登验证（最新 `902f5c1` 起）
 
 ## 版本验收表
 
@@ -62,7 +62,7 @@
 | V0.1 | F-1、F-3.1/F-3.2/F-3.4、F-4.1、F-5.1/F-5.5；方向锁定状态查看 | **验收通过**（真机 + 隔离 Shell 同代码；含 F-5.5 锁屏禁用/解锁重启、F-1.2 真机 stale、F-5.1 真机挂起/唤醒），详情 `experiments/V0.1/results.md` |
 | V0.2 | F-2.1–F-2.6、F-3.3/F-3.5、F-5.2；方向锁定切换 | **验收通过**（真机 V0.2 交互 + 单测；F-2.1 partial/F-2.2/F-2.5/F-2.6/F-3.5/F-4/F-5.2 真机通过，success/回滚/健康跳过由单测覆盖），详情 `experiments/V0.2/results.md` |
 | V0.3 | F-2.7–F-2.10、T-2 结论落地；方向锁定与重认领动作保持 | **验收通过**（真机阶段 1+2：23:44/23:48/23:53 真实重启，无密码无弹窗；UI 结果行 partial/skipped/剩余 2；无新增认领失败；`success` 路径与冷却/上限由单测覆盖），详情 `experiments/V0.3/results.md` |
-| V0.4 | F-6.1–F-6.17（单测 + 隔离 headless 通过；真机项待用户） | **实现完成，真机待验**：`lib/rotationController.js` + 接入 + 129 项单测 + `check.sh` 全绿 + 隔离 headless（baseline §18）；真机 F-6.9–F-6.17 待重登后验收 |
+| V0.4 | F-6.1–F-6.21（单测 + 隔离 headless 通过；真机：插盖旋转/锁屏解锁/拔盖让位/方向锁定冻结通过） | **已交付（真机主要项通过）**：`lib/rotationController.js` + 接入 + 242 项单测 + keep-claim（会话存续保留 dormant claim，避免代理读数停摆）+ 隔离 headless（baseline §18）；遗留：竖屏转横屏约 1/3 偶发（疑似固件开关抖动）、F-6.10/14/15/16/17 待补确认；竖屏 Type Cover 停用为固件行为（KI-3） |
 
 ## 已知风险
 

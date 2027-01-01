@@ -115,6 +115,8 @@ sudo ./scripts/install-privileged.sh --uninstall  # 移除
 ## 已知限制
 
 - 插着 Type Cover 时原生自动旋转受 A 闸门限制（`S_LIMITED_BY_POLICY`）；V0.4 路线 B 会在满足条件时接管旋转（`touch-mode=false`、Mutter 未托管、未锁定、会话未锁屏）。路线 B 目前只在单逻辑显示器下启用：接外接屏时不会旋转，菜单与诊断报告显示「多显示器未启用」。
+- 竖屏（左右侧朝上）时 Type Cover **固件自身停用键盘/触摸板**（背光熄灭），横屏即恢复——这是 Surface 固件姿态规则，非本扩展或 Linux 问题；竖屏如需输入请用外接键盘。见 `docs/05-known-issues.md` KI-3。
+- 竖屏转回横屏偶发不跟随（约 1/3，疑似固件 tablet-mode 开关抖动引起路线 B 短暂让位，见 KI-3），后续按需加去抖/观察。
 - 认领失败恢复只针对 B 闸门；若传感器无数据、硬件缺失或代理异常，需要查看诊断报告或参考 [docs/05-known-issues.md](docs/05-known-issues.md)。
 - 睡眠唤醒后可能出现 Type Cover 触控板失效（`usbhid` suspend error），这是已知设备问题，与本扩展无关，重插盖可恢复；见 `docs/05-known-issues.md` 的 KI-1。触摸板只支持单指指针（双指滚动、三指手势失效）时，菜单会给出「复制触摸板修复命令」。
 
