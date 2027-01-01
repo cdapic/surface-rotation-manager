@@ -757,3 +757,25 @@ function rotate_to(transform) {
 
 **上游缺陷记录**：iio-sensor-proxy 停/启后 first reading 缺失导致 Claim 挂起 + Mutter 不重试，是本机「拔盖后偶发不旋转」的根因层（KI-2 候选）；扩展侧只能避免触发它（handoff grace），不能修复代理。
 
+### 18.8 真机四轮取证（dbus-monitor）与 keep-claim 修正（2026-01-01，待复测）
+
+`6049dea`（2 s handoff grace）加载后真机复测仍失败：拔盖后转竖屏屏幕不转（横屏原地不动）、插盖或开关一次自动旋转后恢复。
+
+取证（14:45:31–14:47 系统总线 `dbus-monitor` + 300 ms 方向/transform 采样）：
+
+| 时间 | 事实 |
+|---|---|
+| 14:45:31–14:48:28 | iio-sensor-proxy（`:1.4`）发出的 `PropertiesChanged` **仅 2 条**（14:48:28/29，且只有 `AccelerometerTilt`）；期间无任何方向更新，采样器 `AccelerometerOrientation` 恒为 `normal`、transform 恒 0 |
+| 14:46:25.64 | 拔盖 `touch-mode=true` |
+| 14:46:25.757 → .782 | Mutter `ClaimAccelerometer`（`:1.1545` → `:1.4`）发出并在 25 ms 内**成功返回**（此前我们的 claim 仍持有） |
+| 14:46:27.813 | 我们的 handoff grace `ReleaseAccelerometer` |
+| 14:46:25.78–14:46:56 | 用户拔盖→转竖屏→转横屏（30 s）：代理无任何 PropertiesChanged；`GetCurrentState` transform 恒 0 |
+| 14:46:56 | 插回盖（`ReleaseAccelerometer`（Mutter inhibit）+ 我们 `ClaimAccelerometer`，0.18 s 内） |
+| 14:48:28 | 代理才开始发读数（tilt `face-down`↔`tilted-down`）；方向仍 `normal` |
+
+结论：拔盖前后 **iio-sensor-proxy 的读数管线已停**（自 14:42:15 后无任何方向更新；14:41:47–14:42:15 恰有 unplug/replug 引起的 release→re-claim 循环），代理不产出新读数时无论谁 claim 成功都不会旋转。Mutter claim 不是失败；失败的是代理输出。结合 T-1（release → 挂起 → claim 后 IIO buffer 无样本 ≥197 s）判断：**反复 Claim/Release 导致的传感器 stop/start 会把代理读数管线打进停摆状态**。
+
+修正（keep-claim）：会话存续期间路线 B 不再主动 release。`skipped-native`（Mutter 托管/拔盖交接）与 `skipped-locked`（方向锁定）停用时保留 claim 为 dormant（只停 apply、取消方向订阅；下次激活复用，不重新 Claim）；只有 `destroy()`（锁屏/disable）、`failure-limit`、`multi-monitor`、传感器异常才立即 release。这样 Mutter 的 Claim 永远加入已在运行的传感器，且阻止 Mutter 在 plug/unplug 时把传感器 stop 掉；删除了 handoff grace 定时器机制。单测 257 → 242（删定时器相关、增 dormant 复用/立即 release 用例）；隔离 headless 重跑通过。
+
+**待复测**（F-6.21）：会话内插/拔盖与转屏反复多次（含拔盖竖屏、横屏、插回），原生与路线 B 都能持续跟随；不再出现方向冻结；锁屏/解锁后也能恢复。
+

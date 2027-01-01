@@ -399,7 +399,7 @@ INACTIVE ──(shouldActivate.ok)──→ ACTIVATING ──claim+读方向+[ap
 | RB-I3 | 只用 `ApplyMonitorsConfig(method=1 temporary)`；不写 `monitors.xml`，不持久化 transform |
 | RB-I4 | 不与 Mutter 同时旋转：`mutter.managed===true` 时停用 |
 | RB-I5 | 停用顺序：无接管方且未锁定（`mutter.managed===false && touch_mode===false && orientation-lock===false`）时先还原 baseline 再 release；原生接管或拔盖交接跳过还原（`skipped-native`），方向锁定跳过还原（`skipped-locked`） |
-| RB-I5d | 原生交接（`skipped-native'`）停用时保留 claim 2 s 再 release（handoff grace），让 Mutter 在运行中的传感器上加入而不触发传感器停/启；grace 期内重新激活则取消释放并复用 claim |
+| RB-I5d | 停用时保留 dormant claim：`skipped-native` / `skipped-locked` 停用不 release，只停 apply 与方向订阅，下次激活复用；仅 destroy / failure-limit / multi-monitor / 传感器异常时 release（避免传感器 stop/start 后的 first-reading 挂起与读数停摆） |
 | RB-I5a | `baseline` 每次激活捕获，停用后清空 |
 | RB-I5b | claim 成功后按最近输入复验 `shouldActivate`；等待期间条件失效则不 apply、不记失败 |
 | RB-I5c | claim 失败后 10 s 冷却内不重试；claim/传感器 D-Bus 超时 30 s |
@@ -428,4 +428,4 @@ INACTIVE ──(shouldActivate.ok)──→ ACTIVATING ──claim+读方向+[ap
 | RB-13 | claim 失败后冷却 | 10 s 内不重试、不计新失败；到期后可重试；跨冷却累计 3 次仍停用 |
 | RB-14 | 方向锁定停用 | 不调用 `ApplyMonitorsConfig` 还原，`restored=skipped-locked`，仅 release，applied/baseline 清空；解锁后重新激活以当前 transform 作为新 baseline |
 | RB-15 | 锁屏 / destroy（未锁定、无接管方） | 仍按原值还原 baseline 后 release |
-| RB-16 | 原生交接后 release 时机 | 不立即 release；2 s grace 到期后 release 一次并记 `released claim (handoff grace)`；grace 内重新激活取消化、无额外 Claim；grace 内 destroy 立即 release 且定时器不再触发 |
+| RB-16 | 停用后认领保持 | 原生交接 / 方向锁定停用：不调用 Release、`claimed=true`、`active=false`；再激活不增加 Claim；destroy 时 release 一次并 `claimed=false`；multi-monitor / failure-limit / broken 停用立即 release |

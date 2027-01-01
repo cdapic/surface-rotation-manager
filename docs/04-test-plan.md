@@ -229,7 +229,7 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 | F-6.3 | v2→旧布局 | `buildTemporaryRotation` 单屏重建字段正确；多逻辑显示器返回 `multi-monitor`；无 `is-current` 回退第一 mode；非法 transform 拒绝 | 单测通过（RB-9） |
 | F-6.4 | 激活不重复 apply | 目标 transform 等于当前 transform → 不发 `ApplyMonitorsConfig`，`active` 且 `appliedTransform` 正确 | 单测通过（RB-3） |
 | F-6.5 | 激活 / 方向跟随 | 激活时 apply 一次；方向事件 `left-up→normal` 依次 apply 1、0；相同 transform 不重复 apply | 单测通过（RB-4 / RB-5） |
-| F-6.6 | 停用顺序 | 无接管方且未锁定时先 apply 还原 baseline 再 `ReleaseAccelerometer`；`mutter.managed=true` / `touch_mode=true` → `skipped-native` 且保留 claim 2 s 后 release（handoff grace）；`orientation-lock=true` → `skipped-locked` 并立即 release；还原失败不抛出 | 单测通过（RB-6 / RB-7 / RB-11 / RB-14 / RB-15 / RB-16） |
+| F-6.6 | 停用顺序 | 无接管方且未锁定时先 apply 还原 baseline 再 `ReleaseAccelerometer`；`mutter.managed=true` / `touch_mode=true` → `skipped-native`、`orientation-lock=true` → `skipped-locked`，两者停用时保留 dormant claim（不 release，下次激活复用）；destroy / failure-limit / multi-monitor / broken 立即 release；还原失败不抛出 | 单测通过（RB-6 / RB-7 / RB-11 / RB-14 / RB-15 / RB-16） |
 | F-6.7 | 失败上限 | claim / apply 连续失败 3 次 → `stoppedReason='failure-limit'`，后续 `update` 不再尝试 | 单测通过（RB-8） |
 | F-6.8 | 隔离 headless | 扩展加载 ACTIVE、无 JS 错误；路线 B 状态可见；未触碰真实会话 | 见 `experiments/V0.4-headless/results.md` |
 | F-6.9 | 真机：插盖旋转 | Type Cover 在位、自动旋转开启 → 旋转平板，屏幕按方向旋转 | 待真机 |
@@ -243,7 +243,8 @@ journalctl -b | grep -c "Failed to claim accelerometer"
 | F-6.17 | T-4.2（可选补验） | B 闸门态下独立 sender 认领能读方向并 apply 临时旋转 | 待真机，脚本 `experiments/T-4/t42-bgate-client.js` |
 | F-6.18 | 真机首轮回归复测 | (a) 插盖旋转重新生效；(b) 菜单「自动旋转」关→开 + 拔盖后原生自动旋转仍有效、无需重插拔；(c) 无 `claim failed (…): 已到超时限制` 连续失败 | 部分通过（插盖旋转、关开切换、拔盖都走通）；见 §18.6 |
 | F-6.19 | 真机二轮复测 | 插盖旋转到竖屏 → 关自动旋转（冻结，不回正）→ 开 → 拔盖竖屏：原生自动旋转立即生效、无需重插拔；无 `skipped-native` 之外的异常 | 待真机复测（见 `docs/00-baseline.md` §18.6） |
-| F-6.20 | 真机三轮复测 | 插盖状态下拔盖→（横/竖屏）原生自动旋转立即生效（`handoff grace` 期后 `released claim (handoff grace)`），无需重插拔、无需重登 | 待真机复测（见 `docs/00-baseline.md` §18.7） |
+| F-6.20 | 真机三轮复测 | 插盖状态下拔盖→（横/竖屏）原生自动旋转立即生效（`handoff grace` 期后 `released claim (handoff grace)`），无需重插拔、无需重登 | 未通过：拔盖后横→竖不旋转；dbus-monitor 证 Mutter claim 25 ms 成功、代理 30 s 无 PropertiesChanged（读数停摆）→ 改为 keep-claim（§18.8） |
+| F-6.21 | 真机四轮复测 | 会话内拔盖/转屏/插回反复多次：原生与路线 B 均能持续跟随；不再出现方向冻结；锁屏/解锁后恢复 | 待真机复测（见 `docs/00-baseline.md` §18.8） |
 
 ---
 
