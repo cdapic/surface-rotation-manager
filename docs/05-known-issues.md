@@ -113,12 +113,12 @@ input: Microsoft Surface Keyboard Mouse ... /1-7:1.3/0003:045E:09B5.000F/input/i
 
 ---
 
-## KI-3 竖屏插盖时 Type Cover 键盘失效 / 平板模式开关抖动（平台行为）
+## KI-3 竖屏（side up）插盖时 Type Cover 键盘/触摸板失效（固件行为）
 
-- 现象：竖屏（portrait）时插回 Type Cover，键盘不工作（触控、触屏正常）；横屏插盖则正常；且竖屏使用期间 seat `touch-mode`（来自 `Intel HID switches` `SW_TABLET_MODE`）会短时抖动为 `true` 再回落。
-- 证据（2026-01-01，`libinput debug-events --verbose` + journal）：
-  - 竖屏插盖后按键盘：`event3 Microsoft Surface Keyboard KEYBOARD_KEY *** (-1) pressed/released` —— libinput 在 tablet-mode 下**挂起内部键盘**，按键被过滤（`tablet-mode: suspending device`）；内核枚举正常（`input: Microsoft Surface Keyboard as .../1-7:1.0/...`，无 USB 报错）。
-  - `/usr/share/libinput/30-vendor-microsoft.quirks` 的 `[Microsoft Surface Keyboard]` 把 `Microsoft Surface *Keyboard` 标为 `AttrKeyboardIntegration=internal`，因此受 SW_TABLET_MODE 挂起影响。
-  - journal：无 Type Cover 拔插事件时仍出现 `notify::touch-mode=true`（如 15:07:36、15:08:31、15:08:55），随后数秒回落 `false` —— 固件 `VGBS`（Intel HID）在竖屏/平板姿态下报 tablet 模式并在 `SW_TABLET_MODE` 上抖动。
-- 与本扩展关系：非 V0.4 代码引起；但 `touch-mode=true` 抖动会让路线 B 按设计（要求 `touch_mode=false`）让位给 Mutter，可能导致偶发「竖屏转不回横屏」。
-- 可选规避（已实施，2026-01-01 20:00，用户同意）：`/etc/libinput/local-overrides.quirks` 增加 `[Microsoft Surface Keyboard: do not suspend in tablet mode]` / `MatchName=Microsoft Surface *Keyboard` / `ModelTabletModeNoSuspend=1`；`libinput quirks list /dev/input/event3` 已确认 `ModelTabletModeNoSuspend=1` 生效。待用户重登后验证竖屏插盖键盘可用；不改 `touch-mode` 本身，仅让 libinput 不挂起该键盘。
+- 现象：竖屏（portrait，左右侧朝上）时插回 Type Cover：键盘背光熄灭、不能打字、触摸板无响应；转回横屏立即恢复。seat `touch-mode` 在此期间会短促抖动 `true`→`false`。
+- 关键结论：**Type Cover 固件在 side-up 竖屏姿态下自己停用键盘/触摸板**，不是 Linux 或本扩展造成。
+  - 参考 linux-surface issue #735：Type Cover 的 `Microsoft Surface Type Cover UNKNOWN` 设备通过 `ABS_MISC` 报告键盘/背光状态，低字节取值：`0x22` enabled、`0x13` lid closed、`0x33` folded back、`0x53` **right/left side up（竖屏）**、`0x43` folded back & upside down。
+  - 竖屏插盖后按键在 evdev/libinput 层不再产生输入（libinput `debug-events` 输出 `KEYBOARD_KEY *** (-1)` 只是默认打码，不能作为被抑制的证据）；触摸板亦无事件。
+  - 期间 `Intel HID switches` 的 `SW_TABLET_MODE` 抖动（固件姿态切换）与 seat `touch-mode` 短抖一致。
+- 尝试过的规避（已回滚）：`/etc/libinput/local-overrides.quirks` 给键盘/触摸板/鼠标设 `ModelTabletModeNoSuspend=1` 无效（固件已先停用设备），已删除该文件，系统保持原状。
+- 与本扩展关系：与 V0.4 路线 B 无关。竖屏转横屏偶发不跟随（约 1/3）疑似与竖屏下固件 `SW_TABLET_MODE` 抖动导致 `touch_mode` 短时为 true、路线 B 按设计让位给 Mutter 有关；复现时记时间点对照 journal 进一步确认。
